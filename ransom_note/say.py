@@ -1,0 +1,287 @@
+"""ransom-mode driver: type a sentence, hear the corpus say what it can.
+
+usage:
+  python3 -m ransom_note.say "we never love the money"
+  python3 -m ransom_note.say --dry-run "the refrigerator is full of photosynthesis"
+  python3 -m ransom_note.say --gap 0.05 --seed 7 --artist Glorb "i got money"
+
+oz's rule (dec 12, 2026): words the corpus doesn't have are silently
+skipped in the audio — the sentence just comes out with holes in it,
+which is the ransom-note aesthetic — but they are listed in the
+terminal report afterwards with the sentence's coverage %, so the
+vocabulary gets learned by driving it. see coverage.py for the full
+"what can this corpus say" report.
+
+instance ranking (best first, all deterministic given --seed):
+  score = confidence
+        - duration-sanity penalty (core wildly longer/shorter than the
+          word's length suggests — whisper boundaries lie sometimes,
+          e.g. a 5.7s "the"; those instances rank last, never chosen
+          while a sane one exists)
+        - same-song-as-previous-word penalty (artist variety; smaller
+          penalty for same artist, different song)
+        - exact-instance-reuse penalty within one sentence
+        + --artist bias bonus
+        + seeded jitter (only when --seed != 0; magnitude small enough
+          to shuffle near-ties, not to pick garbage)
+ties break by word id, so same input + same seed = same edl = same
+render hash, every time.
+
+lookup normalization: lowercase, curly apostrophes folded, surrounding
+punctuation stripped, hyphens split. apostrophe-insensitive fallback:
+"dont" finds "don't", "im" finds "i'm". no stemming — "loved" does not
+find "love", because the audio would say the wrong word.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import random
+import re
+import sqlite3
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import db as dbmod
+from .edl import ENGINES, Edl, Event, resolve
+
+ROOT = Path(__file__).resolve().parent.parent
+
+_TOKEN_RE = re.compile(r"'?[a-z]+(?:'[a-z]+)*'?|\d+")
+
+
+def tokenize(text: str) -> list[str]:
+    """split input text into normalized lookup tokens.
+
+    lowercase, fold curly apostrophes, hyphens become spaces (each half
+    is its own word in the corpus), punctuation dropped. leading/
+    trailing apostrophes are kept only when they make a known shape
+    ("'em"); a trailing possessive apostrophe is stripped.
+    """
+    text = text.lower().replace("’", "'").replace("‘", "'")
+    text = text.replace("-", " ").replace("—", " ").replace("–", " ")
+    tokens = []
+    for tok in _TOKEN_RE.findall(text):
+        if tok.endswith("'") and len(tok) > 2:
+            tok = tok.rstrip("'")
+        if tok:
+            tokens.append(tok)
+    return tokens
+
+
+def _apostrophe_key(word: str) -> str:
+    return word.replace("'", "")
+
+
+@dataclass
+class Candidate:
+    word_id: str
+    lemma: str
+    artist: str
+    song: str
+    song_id: str
+    confidence: float
+    duration_s: float
+    score: float = 0.0
+
+
+@dataclass
+class Choice:
+    token: str
+    candidate: Candidate | None  # None = skipped, not in corpus
+
+
+def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
+    """all word instances grouped by normalized lemma, plus an
+    apostrophe-insensitive alias for each lemma that has one."""
+    conn.row_factory = sqlite3.Row
+    by_lemma: dict[str, list[Candidate]] = {}
+    rows = conn.execute(
+        """select w.id, lower(w.lemma) as lemma, a.name as artist,
+                  s.title as song, s.id as song_id,
+                  coalesce(w.confidence, 0) as confidence,
+                  coalesce(w.duration_s, w.end_s - w.start_s) as duration_s
+           from word w
+           join artist a on a.id = w.artist_id
+           join phrase p on p.id = w.phrase_id
+           join song s on s.id = p.song_id
+           where w.lemma is not null""").fetchall()
+    for r in rows:
+        by_lemma.setdefault(r["lemma"], []).append(Candidate(
+            word_id=r["id"], lemma=r["lemma"], artist=r["artist"],
+            song=r["song"], song_id=r["song_id"],
+            confidence=float(r["confidence"]),
+            duration_s=float(r["duration_s"])))
+    # apostrophe-insensitive aliases: "dont" -> candidates of "don't".
+    # only added when the bare form isn't itself a lemma.
+    for lemma in list(by_lemma):
+        bare = _apostrophe_key(lemma)
+        if bare != lemma and bare not in by_lemma:
+            by_lemma[bare] = by_lemma[lemma]
+    return by_lemma
+
+
+def _duration_penalty(word: str, duration_s: float) -> float:
+    """0 for a plausible spoken duration, growing as it gets absurd.
+
+    expected core ~0.10s + 0.055s/letter (rapped words run fast).
+    penalty is log-ratio based so a 5.7s "the" is buried (~1.2) while
+    a held "yeaaah" at 2x expected only loses ~0.28.
+    """
+    expected = 0.10 + 0.055 * len(_apostrophe_key(word))
+    if duration_s <= 0:
+        return 2.0
+    return 0.4 * abs(math.log(duration_s / expected))
+
+
+def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
+           seed: int = 0, artist_bias: str | None = None) -> list[Choice]:
+    """pick one instance per token; missing words come back as skips."""
+    rng = random.Random(seed)
+    choices: list[Choice] = []
+    prev: Candidate | None = None
+    used: set[str] = set()
+    for tok in tokens:
+        cands = by_lemma.get(tok) or by_lemma.get(_apostrophe_key(tok))
+        if not cands:
+            choices.append(Choice(tok, None))
+            continue
+        best: Candidate | None = None
+        for c in cands:
+            score = c.confidence - _duration_penalty(tok, c.duration_s)
+            if prev is not None:
+                if c.song_id == prev.song_id:
+                    score -= 0.25
+                elif c.artist == prev.artist:
+                    score -= 0.08
+            if c.word_id in used:
+                score -= 0.15
+            if artist_bias and c.artist.lower() == artist_bias.lower():
+                score += 0.30
+            if seed != 0:
+                score += rng.uniform(0, 0.12)
+            scored = Candidate(**{**c.__dict__, "score": score})
+            if (best is None or scored.score > best.score
+                    or (scored.score == best.score
+                        and scored.word_id < best.word_id)):
+                best = scored
+        choices.append(Choice(tok, best))
+        used.add(best.word_id)
+        prev = best
+    return choices
+
+
+def build_edl(text: str, choices: list[Choice], gap_s: float = 0.0,
+              engine: str = "rubberband", pitch: float = 0.0,
+              pitch_vary: float = 0.0, seed: int = 0) -> Edl:
+    """programmatic edl: free anchor, sequential, tight by default.
+
+    gap default is 0 — oz heard the proof render's 0.12s gaps as
+    "very spaced out" (dec 12, 2026). pitch_vary adds a deterministic
+    per-word semitone wobble in [-pitch_vary, +pitch_vary].
+    """
+    rng = random.Random(f"pitch:{seed}:{text}")
+    events = []
+    for ch in choices:
+        if ch.candidate is None:
+            continue  # silently skipped in audio, by design
+        wobble = rng.uniform(-pitch_vary, pitch_vary) if pitch_vary else 0.0
+        events.append(Event(
+            source_kind="word", source_id=ch.candidate.word_id,
+            gap_s=gap_s, anchor="free",
+            pitch_semitones=round(pitch + wobble, 3),
+            note=f"say: {ch.token}"))
+    return Edl(title=f"say: {text}", events=events,
+               distribution_intent="private", engine=engine,
+               loudness_match=False)
+
+
+def report(choices: list[Choice]) -> str:
+    """terminal report: chosen instances, skips, sentence coverage."""
+    lines = []
+    for ch in choices:
+        if ch.candidate is None:
+            lines.append(f"  {ch.token:<16} — skipped (not in corpus)")
+        else:
+            c = ch.candidate
+            lines.append(f"  {ch.token:<16} {c.artist} — {c.song} "
+                         f"(conf {c.confidence:.2f}, {c.duration_s:.2f}s)")
+    said = sum(1 for ch in choices if ch.candidate)
+    total = len(choices)
+    pct = 100.0 * said / total if total else 0.0
+    skipped = [ch.token for ch in choices if ch.candidate is None]
+    lines.append(f"coverage: {said}/{total} words ({pct:.0f}%)"
+                 + (f"; skipped: {', '.join(skipped)}" if skipped else ""))
+    return "\n".join(lines)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="ransom_note.say",
+        description="say a sentence in corpus voices; unknown words are "
+                    "silently skipped in audio, listed in the report")
+    ap.add_argument("text", nargs="+", help="the sentence to say")
+    ap.add_argument("--gap", type=float, default=0.0,
+                    help="seconds between words (default 0, tight)")
+    ap.add_argument("--engine", choices=ENGINES, default="rubberband")
+    ap.add_argument("--pitch", type=float, default=0.0,
+                    help="global pitch shift, semitones")
+    ap.add_argument("--pitch-vary", type=float, default=0.0,
+                    help="per-word pitch wobble, +/- semitones")
+    ap.add_argument("--seed", type=int, default=0,
+                    help="instance-choice variety (0 = always best)")
+    ap.add_argument("--artist", default=None,
+                    help="bias instance choice toward this artist")
+    ap.add_argument("--out", type=Path, default=None,
+                    help="output wav (default renders/<edl-hash>.wav)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="show chosen instances + skips, render nothing")
+    ap.add_argument("--db", type=Path, default=ROOT / "ransom.db")
+    ap.add_argument("--blobs", type=Path, default=ROOT / "blobs")
+    args = ap.parse_args(argv)
+
+    text = " ".join(args.text)
+    tokens = tokenize(text)
+    if not tokens:
+        print("nothing to say: no words in input", file=sys.stderr)
+        return 2
+    conn = dbmod.connect(args.db)
+    choices = choose(tokens, load_candidates(conn), seed=args.seed,
+                     artist_bias=args.artist)
+    print(report(choices))
+    if not any(ch.candidate for ch in choices):
+        print("corpus can't say any of that — nothing rendered")
+        return 1
+    if args.dry_run:
+        return 0
+
+    from . import dsp
+    from .render import render, store_edl
+    edl = build_edl(text, choices, gap_s=args.gap, engine=args.engine,
+                    pitch=args.pitch, pitch_vary=args.pitch_vary,
+                    seed=args.seed)
+    edl = resolve(conn, edl)
+    out = args.out or (ROOT / "renders" / f"{edl.hash()}.wav")
+    report_path = out.with_suffix(".report.json")
+    if out.exists() and report_path.exists():
+        print(f"cached render: {out}")
+        return 0
+    out.parent.mkdir(parents=True, exist_ok=True)
+    mix, render_report = render(edl, args.blobs)
+    dsp.write_wav(out, mix, edl.sample_rate)
+    render_report["say"] = {
+        "text": text,
+        "skipped": [ch.token for ch in choices if ch.candidate is None],
+        "coverage": (sum(1 for ch in choices if ch.candidate)
+                     / len(choices)),
+    }
+    render_report["edl_id"] = store_edl(conn, edl)
+    report_path.write_text(json.dumps(render_report, indent=2))
+    print(f"rendered {render_report['duration_s']}s -> {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
