@@ -266,6 +266,9 @@ class Handler(BaseHTTPRequestHandler):
                             if body.get("artist") else None))
             except ValueError as exc:
                 return self._json(400, {"error": str(exc)})
+            except Exception as exc:  # render crash -> json, not a dropped socket
+                print(f"say failed: {exc!r}", flush=True)
+                return self._json(500, {"error": "render failed"})
             return self._json(200, payload)
         return self._json(404, {"error": "not found"})
 

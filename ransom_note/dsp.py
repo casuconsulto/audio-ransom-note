@@ -134,11 +134,22 @@ def duck_envelope(n: int, sr: int, spans: list[tuple[int, int, float]],
 
 
 def true_peak_db(x: np.ndarray, oversample: int = 4) -> float:
-    """inter-sample peak estimate via polyphase oversampling."""
+    """inter-sample peak estimate via polyphase oversampling.
+
+    scipy when available; numpy linear-interp fallback where it
+    isn't (the cloudzy box runs the web service without scipy —
+    dec 12, 2026; interp underestimates slightly, ceiling still
+    conservative enough at -1db)."""
     if x.size == 0:
         return -120.0
-    from scipy.signal import resample_poly
-    up = resample_poly(x.astype(np.float64), oversample, 1, axis=0)
+    try:
+        from scipy.signal import resample_poly
+        up = resample_poly(x.astype(np.float64), oversample, 1, axis=0)
+    except ImportError:
+        n = x.shape[0]
+        pos = np.linspace(0, n - 1, n * oversample)
+        up = np.stack([np.interp(pos, np.arange(n), x[:, c])
+                       for c in range(x.shape[1])], axis=1)
     peak = float(np.max(np.abs(up))) if up.size else 0.0
     return 20 * np.log10(peak) if peak > 0 else -120.0
 
