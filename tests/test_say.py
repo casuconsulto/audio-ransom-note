@@ -1,0 +1,117 @@
+"""say driver + coverage tests: tokenizer, silent skips, ranking
+determinism, coverage counting. synthetic db fixture only."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from ransom_note import db as dbmod
+from ransom_note.coverage import coverage_stats
+from ransom_note.say import build_edl, choose, load_candidates, tokenize
+
+
+def make_vocab_db(root: Path):
+    """two artists/songs; 'the' has a sane instance and an absurd 5.7s
+    one; 'don't' exists only with its apostrophe."""
+    conn = dbmod.init_db(root / "t.db")
+    now = dbmod.now_iso()
+    conn.execute("insert into blob values ('x','wav',0,?)", (now,))
+    for aid, name in (("a1", "Alpha"), ("a2", "Beta")):
+        conn.execute("insert into artist values (?,?, '[]','private_only',"
+                     "null,?,null)", (aid, name, now))
+        conn.execute("insert into song (id,artist_id,title,external_id,"
+                     "rights_class,created_at) values (?,?,?,?,'private_only',?)",
+                     (f"s-{aid}", aid, f"Song {name}", f"yt:{aid}", now))
+        conn.execute("insert into stem (id,song_id,kind,blob_sha256,"
+                     "created_at) values (?,?, 'vocal','x',?)",
+                     (f"stem-{aid}", f"s-{aid}", now))
+        conn.execute("insert into phrase (id,stem_id,song_id,artist_id,"
+                     "start_s,end_s,text,created_at) "
+                     "values (?,?,?,?,0,10,'p',?)",
+                     (f"p-{aid}", f"stem-{aid}", f"s-{aid}", aid, now))
+    words = [  # id, artist, lemma, confidence, duration_s
+        ("w-the-good", "a1", "the", 0.90, 0.20),
+        ("w-the-absurd", "a1", "the", 0.99, 5.70),
+        ("w-money-a", "a1", "money", 0.95, 0.30),
+        ("w-money-b", "a2", "money", 0.95, 0.30),
+        ("w-dont", "a2", "don't", 0.99, 0.25),
+        ("w-love", "a2", "love", 0.80, 0.30),
+    ]
+    for wid, aid, lemma, conf, dur in words:
+        conn.execute(
+            "insert into word (id,phrase_id,stem_id,artist_id,start_s,end_s,"
+            "text,lemma,duration_s,confidence,created_at) "
+            "values (?,?,?,?,0,?,?,?,?,?,?)",
+            (wid, f"p-{aid}", f"stem-{aid}", aid, dur, lemma, lemma, dur,
+             conf, now))
+    conn.commit()
+    return conn
+
+
+class TokenizeTest(unittest.TestCase):
+    def test_normalization(self):
+        self.assertEqual(
+            tokenize("We NEVER love the Money!"),
+            ["we", "never", "love", "the", "money"])
+        self.assertEqual(tokenize("don’t stop, well-known ‘em"),
+                         ["don't", "stop", "well", "known", "'em"])
+        self.assertEqual(tokenize("  ...  "), [])
+
+
+class ChooseTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conn = make_vocab_db(Path(self.tmp.name))
+        self.by_lemma = load_candidates(self.conn)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_missing_words_skip(self):
+        choices = choose(["the", "refrigerator", "money"], self.by_lemma)
+        self.assertIsNotNone(choices[0].candidate)
+        self.assertIsNone(choices[1].candidate)
+        self.assertIsNotNone(choices[2].candidate)
+
+    def test_duration_sanity_beats_confidence(self):
+        # 0.99-conf 5.7s "the" must lose to the sane 0.90 one
+        [choice] = choose(["the"], self.by_lemma)
+        self.assertEqual(choice.candidate.word_id, "w-the-good")
+
+    def test_apostrophe_insensitive(self):
+        [choice] = choose(["dont"], self.by_lemma)
+        self.assertEqual(choice.candidate.word_id, "w-dont")
+
+    def test_artist_variety(self):
+        # equal money instances: after an Alpha word, Beta wins
+        choices = choose(["the", "money"], self.by_lemma)
+        self.assertEqual(choices[1].candidate.artist, "Beta")
+        # --artist bias overrides variety
+        choices = choose(["the", "money"], self.by_lemma,
+                         artist_bias="Alpha")
+        self.assertEqual(choices[1].candidate.artist, "Alpha")
+
+    def test_determinism_same_seed_same_edl(self):
+        tokens = ["the", "money", "love", "money"]
+        hashes = set()
+        for _ in range(3):
+            choices = choose(tokens, self.by_lemma, seed=7)
+            hashes.add(build_edl("the money love money", choices,
+                                 seed=7).hash())
+        self.assertEqual(len(hashes), 1)
+
+
+class CoverageTest(unittest.TestCase):
+    def test_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            stats = coverage_stats(make_vocab_db(Path(d)))
+        self.assertEqual(stats["unique_words"], 4)
+        self.assertEqual(stats["total_instances"], 6)
+        self.assertEqual(stats["distribution"]["singletons"], 2)
+        self.assertEqual(stats["artists"]["Alpha"]["unique_words"], 2)
+        self.assertEqual(stats["artists"]["Alpha"]["exclusive_words"], 1)
+        self.assertIn("refrigerator", stats["core_probe"]["missing"])
+        self.assertNotIn("money", stats["core_probe"]["missing"])
+
+
+if __name__ == "__main__":
+    unittest.main()
