@@ -214,6 +214,18 @@ class Ingest:
             rms, peak = audio.range_stats(start, end)
             text = " ".join(w["text"] for w in words)
             phrase_id = new_ulid()
+            conf = sum(w.get("prob", 0) for w in words) / len(words)
+            self.conn.execute(
+                "insert into phrase (id,stem_id,song_id,artist_id,start_s,end_s,"
+                "handle_pre_s,handle_post_s,text,text_raw,word_ids_json,line_index,"
+                "syllable_count,duration_s,rms_db,peak_db,energy_class,"
+                "alignment_confidence,created_at,source,confidence)"
+                " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (phrase_id, vocal["id"], song["id"], song["artist_id"], start, end,
+                 pre, post, text.lower(), text, "[]", li,
+                 sum(syllable_estimate(w["text"]) for w in words),
+                 round(end - start, 3), rms, peak, energy_class(rms),
+                 round(conf, 4), now_iso(), "ingest", round(conf, 4)))
             word_ids = []
             for wi, w in enumerate(words):
                 wpre, wpost = handles(
@@ -240,18 +252,8 @@ class Ingest:
                      energy_class(wrms), pos, w.get("prob"),
                      now_iso(), "ingest", w.get("prob")))
                 n_words += 1
-            conf = sum(w.get("prob", 0) for w in words) / len(words)
-            self.conn.execute(
-                "insert into phrase (id,stem_id,song_id,artist_id,start_s,end_s,"
-                "handle_pre_s,handle_post_s,text,text_raw,word_ids_json,line_index,"
-                "syllable_count,duration_s,rms_db,peak_db,energy_class,"
-                "alignment_confidence,created_at,source,confidence)"
-                " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (phrase_id, vocal["id"], song["id"], song["artist_id"], start, end,
-                 pre, post, text.lower(), text, json.dumps(word_ids), li,
-                 sum(syllable_estimate(w["text"]) for w in words),
-                 round(end - start, 3), rms, peak, energy_class(rms),
-                 round(conf, 4), now_iso(), "ingest", round(conf, 4)))
+            self.conn.execute("update phrase set word_ids_json=? where id=?",
+                              (json.dumps(word_ids), phrase_id))
         self.conn.execute("insert into phrase_fts(phrase_fts) values('rebuild')")
         self.conn.commit()
         return {"phrases": len(phrases), "words": n_words}

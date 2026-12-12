@@ -107,3 +107,48 @@ class TestUlids(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSegmentStage(unittest.TestCase):
+    def test_segment_inserts_phrases_and_words(self):
+        import math
+        import wave
+        from array import array
+        from ransom_note.db import now_iso
+        from ransom_note.ids import new_ulid
+        from ransom_note.ingest import Ingest
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            ing = Ingest(d / "t.db", d / "blobs", d / "work")
+            artist_id, song_id = new_ulid(), new_ulid()
+            ing.conn.execute("insert into artist values (?,?,?,?,?,?,?)",
+                             (artist_id, "Test", "[]", "own", None, now_iso(), "test"))
+            ing.conn.execute(
+                "insert into song (id,artist_id,title,external_id,rights_class,"
+                "created_at,source) values (?,?,?,?,?,?,?)",
+                (song_id, artist_id, "Song", "yt:test", "own", now_iso(), "test"))
+            ing.conn.commit()
+            wav_path = d / "vocal.wav"
+            with wave.open(str(wav_path), "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+                frames = array("h", [int(8000 * math.sin(i / 10))
+                                     for i in range(16000 * 4)])
+                w.writeframes(frames.tobytes())
+            ing.add_stem(song_id, "vocal", wav_path, "wav", None)
+            (d / "work" / "yt_test.transcript.json").write_text(json.dumps({
+                "words": [
+                    {"text": "we", "start": 0.1, "end": 0.3, "prob": 0.9, "segment": 0},
+                    {"text": "could", "start": 0.35, "end": 0.6, "prob": 0.8, "segment": 0},
+                    {"text": "creep", "start": 2.0, "end": 2.5, "prob": 0.95, "segment": 1},
+                ], "segments": []}))
+            result = ing.segment({"external_id": "yt:test"})
+            self.assertEqual(result, {"phrases": 2, "words": 3})
+            rows = ing.conn.execute(
+                "select text, word_ids_json from phrase order by start_s").fetchall()
+            self.assertEqual([r[0] for r in rows], ["we could", "creep"])
+            self.assertEqual(len(json.loads(rows[0][1])), 2)
+            # idempotent re-run
+            self.assertEqual(ing.segment({"external_id": "yt:test"}),
+                             {"phrases": 2, "words": 3})
+            self.assertEqual(ing.conn.execute(
+                "select count(*) from word").fetchone()[0], 3)
