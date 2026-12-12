@@ -1,6 +1,7 @@
 # audio ransom note — vocal splice engine — spec v0
 
-status: draft v0, discussion stage, no engine code yet (oz, dec 11, 2026)
+status: draft v0.1, discussion stage, no engine code yet (oz, dec 11, 2026;
+decisions folded in same night: ingest-first, pond corpus v1, toy tts mode)
 origin: "half-baked ideas" side chat, dec 11, 2026 — "roland in the deep" typo,
 then "rolling in the deep" (Adele) x "creep" (Radiohead), then the generalization.
 extracted to its own chat ("audio ransom note — vocal splice engine") the same night
@@ -9,8 +10,9 @@ at oz's request. this spec is the extraction artifact, not a build authorization
 tl;dr: a database of vocal stems chopped — non-destructively, as offset ranges —
 into phrases and words, so new vocal performances can be assembled over other
 music: phrase-level dialogue mashups (one singer answering/contradicting/derailing
-another inside a host song) and word-level ransom notes (a sentence nobody ever
-sang, performed word by word by different singers). the matcher proposes, oz
+another inside a host song), word-level ransom notes (a sentence nobody ever
+sang, performed word by word by different singers), and a toy text-to-speech
+mode on the same database (§10). the matcher proposes, oz
 auditions and curates, the renderer stretches/repitches each splice onto the
 host's grid. the curation loop is arguably the real product; the matcher is a
 proposal generator for it.
@@ -42,8 +44,12 @@ intruder, new sentence.
 ## 2. non-goals
 
 - not a voice cloner / ai singer. every audible syllable is a real recorded
-  performance by a named artist. no synthesis of a singer saying new phonemes;
-  ransom mode only re-sequences words that were actually sung.
+  performance by a named artist. ransom mode only re-sequences words that were
+  actually sung. the one deliberate exception is toy tts (§10): sub-word
+  (syllable/phoneme) units may assemble words nobody sang, but only from
+  `own`-rights material — oz's voice, oz's archive, consenting collaborators.
+  commercial artists stay word-level quotation only, in every mode. that line
+  is the difference between quoting a singer and ventriloquizing one.
 - not a general daw. no midi sequencing, no mixing console, no plugin hosting.
   the edl is the arrangement; rendering is a batch process with audition loops.
 - not a stem-distribution service. stems are local working material (see §11).
@@ -236,17 +242,27 @@ a better model later upgrades records instead of forking them.
 7. **index**: sqlite fts over phrase/word text + lemma; embedding index for
    semantic phrase search; word-instance index by lemma for ransom mode.
 
-corpus candidates, in rights order: oz's own suno/archive material (rights-clean
-testbed, already in la.playa), collaborators with consent, then commercial
-songs for private generation only (§11). la.playa (tunes.casuconsulto.click,
-~1,461 tracks) is the obvious ingest corpus interface — but ingest reads files,
-it does not scrape the player; the corpus manifest is explicit, song by song.
+corpus v1 (oz, dec 11, 2026 — ingest-first, before any hand-assembled track):
+36 retention-pond tracks — all Glorb + Blorg (35) plus Kevin Gates "Fuk Em"
+(the only Kevin Gates track in the pond). six Glorb-channel tracks are filed
+in la.playa under other artist names (Mr Swags, Dankton, SpongeOpp,
+NawnSense! - Topic), so the corpus manifest names tracks explicitly instead
+of trusting the artist field — artist attribution in the pond is a suggestion,
+not a key. rationale: rap is phrase-dense and diction-forward (easier first
+alignment test than legato singing), Glorb/Blorg tracks already contain
+multiple character voices in dialogue, phrases are short and quotable.
+"Gary Hit'Em" has singing in it and is the designated first ingest / singing
+test case. sung material generally is a later corpus expansion (oz's call);
+until it lands, pitch-contour/repitch handling is only lightly exercised —
+a known gap, recorded, not a surprise. later corpus, in rights order: oz's
+own suno/archive material (rights-clean testbed, also the toy-tts sub-word
+source), collaborators with consent, then commercial songs for private
+generation only (§11). ingest reads files; it does not scrape the player.
 
 batch shape: ingest is a queue, not a button. demucs on cpu is minutes per song
-(take-44 separation was ~14 min); a 100-song corpus is an overnight job, and the
-pipeline must be resumable per stage. (pushback on scope: v1 corpus is ~10 songs
-chosen for phrase quality, not 1,461. a database of everything is a database
-you can't audition.)
+(take-44 separation was ~14 min); 36 songs is an overnight job, and the
+pipeline must be resumable per stage. a database of everything is a database
+you can't audition — corpus growth stays deliberate, artist by artist.
 
 ## 6. host-track slot analysis
 
@@ -411,9 +427,9 @@ update taste weights and phrase/tag priors → next proposal set is better aimed
   fatigue becoming the taste model. if auditioning is tedious, the product is
   tedious, whatever the matcher does.
 
-## 10. the two modes
+## 10. the three modes
 
-one database, two instruments:
+one database, three instruments:
 
 **phrase mode (dialogue mashups).** host song + intruder(s). slots, density
 plan, callbacks, rhetorical matching, continuity of character. output is a
@@ -429,8 +445,33 @@ missing words: nearest phonetic substitute proposed and flagged, never silently
 synthesized. output is a clip, a track intro, a tag — or a whole verse if oz
 is feeling unhinged, which is a supported use case.
 
-shared: ingest, records, renderer, verdicts. a word kept in ransom mode teaches
-the same taste model as a phrase kept in phrase mode.
+**toy tts mode (oz, dec 11, 2026).** ransom mode already is concatenative
+unit-selection text-to-speech — the pre-neural tts architecture — with singers
+instead of a voice actor and the seams kept audible on purpose. toy mode makes
+that explicit and playable:
+
+- type text, hear it performed. word-level units from any rights class the
+  arrangement allows; sub-word (syllable/phoneme) units only from `own`
+  material (§2), which is what lets it say words nobody sang without
+  ventriloquizing a commercial artist. sub-word units are word records'
+  children: offset ranges inside word ranges, same blob, same handles logic,
+  tighter.
+- singing tts: words placed on a host grid/key and repitched to a melody —
+  type a sentence, pick a bed, it gets performed on pitch. falls out of the
+  renderer; no other tts toy does this.
+- expose the machinery: show which singer each word came from as it plays,
+  re-roll a single word, sliders for seam audibility / pitch correction /
+  artist-jump. the cut-out aesthetic is the interface. a toy that tries to
+  sound smooth loses to every neural tts; a toy that sounds like a ransom
+  note wins its own category.
+- chorus mode: same word, several singers stacked slightly off-grid.
+  probably horrible, possibly great.
+- guardrail: the toy is a third face on the database, cheap once ransom mode
+  exists. it does not drive ingest decisions; phrase dialogue is the
+  load-bearing idea and stays first in the build order's priorities.
+
+shared: ingest, records, renderer, verdicts. a word kept in ransom or toy mode
+teaches the same taste model as a phrase kept in phrase mode.
 
 ## 11. rights / distribution boundaries
 
@@ -489,18 +530,15 @@ the spec's job is to make "lands" checkable:
 listed here, asked one at a time in chat (standing rule). order is roughly
 load-bearing-first.
 
-1. **first audible milestone**: hand-assemble the thesis exchange first (two
-   songs, hand-picked slots, renderer proven by ear) and let the database grow
-   around a track that exists — or ingest-first (~10 songs, phrase database
-   proven by query) and let the track be the first matcher output? tacitus
-   leans hand-assembled-first: the renderer is the risk, and a database built
-   before anyone has heard a splice is a database built on faith.
+1. ~~first audible milestone~~ **resolved (oz, dec 11, 2026): ingest-first.**
+   corpus v1 is the 36-track pond set in §5; the thesis exchange comes after
+   the database exists. tacitus argued hand-assembled-first; oz chose
+   otherwise, and the spec follows oz.
 2. **name**: "audio ransom note" is the working title and repo name. keep, or
    does the instrument want its own name (the modes suggest something like
    "intruder" / "respondent")? renaming later is cheap now, annoying later.
-3. **corpus v1**: which ~10 songs? proposal: 2 acceptance (Adele, Radiohead,
-   private), 4–6 of oz's own (publishable testbed), 2–4 wildcards chosen for
-   phrase quality/energy spread. oz picks; tacitus will argue about the picks.
+3. ~~corpus v1~~ **resolved (oz, dec 11, 2026):** all Glorb + Blorg + Kevin
+   Gates "Fuk Em" from retention-pond, 36 tracks (§5). sung tracks later.
 4. **storage**: local sqlite + blob dir (proposed) vs the site-wide registry/
    ssr direction from dec 11. pushback above stands: blobs and audition latency
    argue local-first; a read-only web face can come later.
@@ -523,12 +561,14 @@ load-bearing-first.
 nothing here starts until oz says so; this is the shape if he does.
 
 1. repo + spec + synthetic fixtures + tests skeleton. (this document)
-2. ingest two songs end-to-end (one own, one private) → phrase/word rows.
-3. renderer v0: one hand-written edl, thesis exchange, three dsp engines.
+2. ingest corpus v1 (36 pond tracks, Gary Hit'Em first) → phrase/word rows,
+   queryable. this is the first milestone (oz, dec 11, 2026).
+3. renderer v0: one hand-written edl over the ingested corpus, three dsp
+   engines; thesis exchange once Adele/Creep are ingested as a later corpus.
 4. slot analysis on the host; matcher v0 (hard filters + prosody/pitch/duration
    scoring, no meaning layer); audition ui minimal.
 5. verdicts + taste weights; rhetorical tags + meaning scoring.
-6. ransom mode on the same database.
+6. ransom mode, then toy tts mode, on the same database.
 7. corpus growth, callbacks, chop_grid, sentence-finished-wrong.
 
 each step ships with tests in the repo and documentation as a first-class
