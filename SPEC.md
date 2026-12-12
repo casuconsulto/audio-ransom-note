@@ -1,7 +1,8 @@
 # audio ransom note — vocal splice engine — spec v0
 
-status: draft v0.1, discussion stage, no engine code yet (oz, dec 11, 2026;
-decisions folded in same night: ingest-first, pond corpus v1, toy tts mode)
+status: draft v0.2, discussion stage, no engine code yet (oz, dec 11, 2026;
+decisions folded in same night: ingest-first, pond corpus v1, toy tts mode,
+scramble suit mode)
 origin: "half-baked ideas" side chat, dec 11, 2026 — "roland in the deep" typo,
 then "rolling in the deep" (Adele) x "creep" (Radiohead), then the generalization.
 extracted to its own chat ("audio ransom note — vocal splice engine") the same night
@@ -11,8 +12,8 @@ tl;dr: a database of vocal stems chopped — non-destructively, as offset ranges
 into phrases and words, so new vocal performances can be assembled over other
 music: phrase-level dialogue mashups (one singer answering/contradicting/derailing
 another inside a host song), word-level ransom notes (a sentence nobody ever
-sang, performed word by word by different singers), and a toy text-to-speech
-mode on the same database (§10). the matcher proposes, oz
+sang, performed word by word by different singers), a toy text-to-speech
+mode, and a scramble-suit voice anonymizer — all on the same database (§10). the matcher proposes, oz
 auditions and curates, the renderer stretches/repitches each splice onto the
 host's grid. the curation loop is arguably the real product; the matcher is a
 proposal generator for it.
@@ -427,9 +428,9 @@ update taste weights and phrase/tag priors → next proposal set is better aimed
   fatigue becoming the taste model. if auditioning is tedious, the product is
   tedious, whatever the matcher does.
 
-## 10. the three modes
+## 10. the four modes
 
-one database, three instruments:
+one database, four instruments:
 
 **phrase mode (dialogue mashups).** host song + intruder(s). slots, density
 plan, callbacks, rhetorical matching, continuity of character. output is a
@@ -470,8 +471,61 @@ that explicit and playable:
   exists. it does not drive ingest decisions; phrase dialogue is the
   load-bearing idea and stays first in the build order's priorities.
 
+**scramble suit mode (oz, dec 11, 2026).** the scramble suit from A Scanner
+Darkly, for voice: a voice-to-voice model that scrambles the speaker through
+a database of several different voices for anonymization. content analysis
+can still identify the speaker by what they say (conceded up front); voice
+fingerprinting should not be able to. design law, oz's words: **the output
+is identifiable as scrambled — that is the desired aesthetic.** overt
+anonymization, like the suit itself: nobody mistakes it for a face, everyone
+knows the person inside is deliberately unidentifiable. the scramble is the
+signal, and the aesthetic is the disclosure — a voice that's obviously
+scrambled can't be mistaken for a real person saying things.
+
+mechanics (oz's preference: conversion, not concatenative re-performance;
+averaging/stacking, not displacement through voices one at a time):
+
+- **embedding averaging (the identity blur).** at any moment the target voice
+  is a weighted mixture of donor speaker embeddings, weights on a simplex,
+  drifting via random walk, entropy kept high so no donor ever dominates.
+  the voice is always between people; displacement would give an attacker
+  clean segments to cluster, averaging denies them a segment that belongs
+  to anyone. averaged embeddings land in a plausible-but-generic region of
+  voice space — a face that's everyone's average is no one's. that
+  centroid texture is the suit's recognizable signature, kept audible.
+- **audio stacking (the chorus shimmer).** sometimes render two or three
+  conversions with different mixture weights and mix them, micro-offset in
+  time/pitch: actual multiple throats at once, formants disagreeing.
+  sparingly it's uncanny in the right way; constantly it's a choir and
+  intelligibility tanks. stack probability/depth are parameters, optionally
+  swelling on stressed syllables so emphasis multiplies the speaker.
+- **donor pool**: synthetic composite identities or consenting voices, not
+  recognizable commercial singers. scrambling through celebrities makes the
+  donors identifiable and drags the rights problem back in; the suit is a
+  blur of generic features, not a slideshow of famous faces. the phrase/word
+  database supplies donor material only where rights class allows; a
+  dedicated donor-embedding pool is its own record type when this is built.
+- **leakage channels, named**: prosody (rhythm, pause placement, emphasis),
+  accent/cadence, breath pattern, and conversion residue (source timbre a
+  speaker-verification model can find). prosody perturbation is a parameter,
+  not an afterthought.
+- **measurable claims, not vibes**: speaker-verification equal error rate
+  against the source (want: chance), intelligibility via asr word error
+  rate (want: low — intelligibility is the floor, weird above it is the
+  point), emotion/prosody retention (want: some, below identifying amounts).
+  the design's center of gravity is the maximum mixture entropy before asr
+  error climbs. "true anonymization" is not claimed until those numbers
+  exist.
+- **parameters exposed**: pool size, mixture entropy, drift rate, stack
+  probability, stack depth, prosody perturbation. a suit with knobs.
+- concatenative scramble (transcribe + re-perform via ransom/toy units) is
+  the documented alternative: stronger signal-level anonymization, weaker
+  prosody. not the chosen route; revisit only if conversion leakage fails
+  the verification test.
+
 shared: ingest, records, renderer, verdicts. a word kept in ransom or toy mode
-teaches the same taste model as a phrase kept in phrase mode.
+teaches the same taste model as a phrase kept in phrase mode. scramble mode
+shares the donor/database layer and the audition loop, not the matcher.
 
 ## 11. rights / distribution boundaries
 
@@ -569,7 +623,9 @@ nothing here starts until oz says so; this is the shape if he does.
    scoring, no meaning layer); audition ui minimal.
 5. verdicts + taste weights; rhetorical tags + meaning scoring.
 6. ransom mode, then toy tts mode, on the same database.
-7. corpus growth, callbacks, chop_grid, sentence-finished-wrong.
+7. scramble suit mode (needs a voice-conversion model + donor pool; the
+   verification/intelligibility test suite is built with it, not after it).
+8. corpus growth, callbacks, chop_grid, sentence-finished-wrong.
 
 each step ships with tests in the repo and documentation as a first-class
 citizen (standing rules, dec 11). mobile interface early. git from the start,
