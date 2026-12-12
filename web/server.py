@@ -1,0 +1,281 @@
+"""ransom web service — the say driver behind oz's passcode.
+
+one small stdlib http service, run on the cloudzy box behind caddy
+(ransom.casuconsulto.click + ransom.preview.casuconsulto.click, same
+service, two vhosts). it exists because say/render need ransom.db,
+the blob store, and ffmpeg/rubberband — none of which fit in a
+vercel function. see docs/web.md for the architecture note.
+
+access model: all corpus material is private_only, so this is not a
+public jukebox. the page shell + og image are public (link previews
+work, nothing plays); every api that touches the corpus and every
+rendered wav requires a session cookie minted by POST /api/auth
+against the same passcode oz uses on his other properties
+(sha256 hash in RANSOM_PASSCODE_HASH, value never in git/logs).
+
+env:
+  RANSOM_ROOT           project root holding ransom.db/blobs/renders/web
+                        (default: parent of this file's directory)
+  RANSOM_PASSCODE_HASH  sha256 hex of the passcode (required for auth)
+  RANSOM_PORT           listen port (default 8077, localhost via caddy)
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(os.environ.get(
+    "RANSOM_ROOT", Path(__file__).resolve().parent.parent))
+WEB = ROOT / "web"
+PORT = int(os.environ.get("RANSOM_PORT", "8077"))
+PASSCODE_HASH = os.environ.get("RANSOM_PASSCODE_HASH", "").strip().lower()
+SESSION_TTL = 30 * 24 * 3600
+_RENDER_LOCK = threading.Lock()  # 1gb box: one render at a time
+_LOGIN_FAILS: dict[str, list[float]] = {}
+
+
+def _session_secret() -> bytes:
+    return (os.environ.get("RANSOM_SESSION_SECRET")
+            or PASSCODE_HASH or "unset").encode()
+
+
+def make_session(now: float | None = None) -> str:
+    """signed expiry token: '<exp>.<hmac>' — stateless, 30 days."""
+    exp = int(now or time.time()) + SESSION_TTL
+    sig = hmac.new(_session_secret(), str(exp).encode(),
+                   hashlib.sha256).hexdigest()
+    return f"{exp}.{sig}"
+
+
+def valid_session(token: str | None, now: float | None = None) -> bool:
+    if not token or "." not in token:
+        return False
+    exp_s, sig = token.split(".", 1)
+    try:
+        exp = int(exp_s)
+    except ValueError:
+        return False
+    if exp < int(now or time.time()):
+        return False
+    want = hmac.new(_session_secret(), exp_s.encode(),
+                    hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig, want)
+
+
+def passcode_ok(passcode: str) -> bool:
+    if not PASSCODE_HASH or not isinstance(passcode, str):
+        return False
+    got = hashlib.sha256(passcode.strip().encode()).hexdigest()
+    return hmac.compare_digest(got, PASSCODE_HASH)
+
+
+def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
+                 pitch: float = 0.0, pitch_vary: float = 0.0,
+                 seed: int = 0, artist: str | None = None) -> dict:
+    """run the say pipeline in-process; returns the api payload.
+
+    missing words are silently skipped in the audio (oz's rule) and
+    named in the payload. raises ValueError with a user-facing
+    message on bad input / nothing sayable.
+    """
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from ransom_note import db as dbmod
+    from ransom_note import dsp
+    from ransom_note.edl import ENGINES, resolve
+    from ransom_note.render import render, store_edl
+    from ransom_note.say import build_edl, choose, load_candidates, tokenize
+
+    if engine not in ENGINES:
+        raise ValueError(f"unknown engine: {engine}")
+    tokens = tokenize(text or "")
+    if not tokens:
+        raise ValueError("nothing to say: no words in input")
+    if len(tokens) > 60:
+        raise ValueError("too long: 60 words max per render")
+    conn = dbmod.connect(ROOT / "ransom.db")
+    choices = choose(tokens, load_candidates(conn), seed=seed,
+                     artist_bias=artist or None)
+    words = [{
+        "token": ch.token,
+        "skipped": ch.candidate is None,
+        "artist": ch.candidate.artist if ch.candidate else None,
+        "song": ch.candidate.song if ch.candidate else None,
+        "confidence": (round(ch.candidate.confidence, 2)
+                       if ch.candidate else None),
+    } for ch in choices]
+    said = sum(1 for ch in choices if ch.candidate)
+    if not said:
+        raise ValueError("corpus can't say any of that")
+    edl = resolve(conn, build_edl(
+        text, choices, gap_s=gap, engine=engine, pitch=pitch,
+        pitch_vary=pitch_vary, seed=seed))
+    out = ROOT / "renders" / f"{edl.hash()}.wav"
+    report_path = out.with_suffix(".report.json")
+    with _RENDER_LOCK:
+        if not (out.exists() and report_path.exists()):
+            out.parent.mkdir(parents=True, exist_ok=True)
+            mix, report = render(edl, ROOT / "blobs")
+            dsp.write_wav(out, mix, edl.sample_rate)
+            report["edl_id"] = store_edl(conn, edl)
+            report_path.write_text(json.dumps(report, indent=2))
+        duration = json.loads(report_path.read_text())["duration_s"]
+    return {
+        "audio_url": f"/renders/{out.name}",
+        "duration_s": duration,
+        "coverage_pct": round(100.0 * said / len(choices)),
+        "said": said,
+        "total": len(choices),
+        "skipped": [ch.token for ch in choices if ch.candidate is None],
+        "words": words,
+    }
+
+
+def coverage_payload() -> dict:
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from ransom_note import db as dbmod
+    from ransom_note.coverage import coverage_stats
+    stats = coverage_stats(dbmod.connect(ROOT / "ransom.db"))
+    stats["top_words"] = [list(t) for t in stats["top_words"]]
+    return stats
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "ransom/1"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):  # quiet; journald has enough
+        pass
+
+    # -- helpers -----------------------------------------------------
+    def _send(self, code: int, body: bytes, ctype: str,
+              extra: dict | None = None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Robots-Tag", "noindex")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, code: int, obj: dict, extra: dict | None = None):
+        self._send(code, json.dumps(obj).encode(),
+                   "application/json", extra)
+
+    def _authed(self) -> bool:
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            part = part.strip()
+            if part.startswith("ransom-session="):
+                return valid_session(part.split("=", 1)[1])
+        return False
+
+    def _body_json(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 65536:
+            raise ValueError("body too large")
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    # -- routes ------------------------------------------------------
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path in ("/", "/index.html"):
+            return self._send(200, (WEB / "index.html").read_bytes(),
+                              "text/html; charset=utf-8")
+        if path == "/og-image.png":
+            return self._send(200, (WEB / "og-image.png").read_bytes(),
+                              "image/png")
+        if path == "/health":
+            return self._json(200, {"ok": True, "service": "ransom"})
+        if path == "/.deploy-token":
+            f = ROOT / ".deploy-token"
+            if f.exists():
+                return self._send(200, f.read_bytes(), "text/plain")
+            return self._send(404, b"no token\n", "text/plain")
+        if path == "/api/me":
+            return self._json(200, {"authed": self._authed()})
+        if path == "/api/coverage":
+            if not self._authed():
+                return self._json(401, {"error": "passcode required"})
+            return self._json(200, coverage_payload())
+        m = re.fullmatch(r"/renders/([0-9a-f]{16})\.wav", path)
+        if m:
+            if not self._authed():
+                return self._json(401, {"error": "passcode required"})
+            f = ROOT / "renders" / f"{m.group(1)}.wav"
+            if not f.exists():
+                return self._json(404, {"error": "no such render"})
+            return self._send(200, f.read_bytes(), "audio/wav",
+                              {"Cache-Control": "private, max-age=86400"})
+        return self._json(404, {"error": "not found"})
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        try:
+            body = self._body_json()
+        except (ValueError, json.JSONDecodeError):
+            return self._json(400, {"error": "invalid json"})
+        if path == "/api/auth":
+            ip = self.client_address[0]
+            now = time.time()
+            fails = [t for t in _LOGIN_FAILS.get(ip, []) if now - t < 600]
+            if len(fails) >= 10:
+                return self._json(429, {"error": "too many tries, wait"})
+            if not PASSCODE_HASH:
+                return self._json(503, {"error": "auth not configured"})
+            if not passcode_ok(str(body.get("passcode") or "")):
+                fails.append(now)
+                _LOGIN_FAILS[ip] = fails
+                return self._json(401, {"error": "wrong passcode"})
+            cookie = (f"ransom-session={make_session()}; Path=/; "
+                      f"Max-Age={SESSION_TTL}; HttpOnly; Secure; "
+                      "SameSite=Lax")
+            return self._json(200, {"ok": True},
+                              {"Set-Cookie": cookie})
+        if path == "/api/logout":
+            return self._json(200, {"ok": True}, {"Set-Cookie":
+                              "ransom-session=; Path=/; Max-Age=0; "
+                              "HttpOnly; Secure; SameSite=Lax"})
+        if path == "/api/say":
+            if not self._authed():
+                return self._json(401, {"error": "passcode required"})
+            try:
+                payload = say_sentence(
+                    text=str(body.get("text") or "")[:500],
+                    gap=max(-0.05, min(1.0, float(body.get("gap") or 0))),
+                    engine=str(body.get("engine") or "rubberband"),
+                    pitch=max(-12.0, min(12.0,
+                                         float(body.get("pitch") or 0))),
+                    pitch_vary=max(0.0, min(6.0, float(
+                        body.get("pitch_vary") or 0))),
+                    seed=int(body.get("seed") or 0),
+                    artist=(str(body["artist"])[:64]
+                            if body.get("artist") else None))
+            except ValueError as exc:
+                return self._json(400, {"error": str(exc)})
+            return self._json(200, payload)
+        return self._json(404, {"error": "not found"})
+
+
+def main() -> int:
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    print(f"ransom web on 127.0.0.1:{PORT}, root {ROOT}", flush=True)
+    srv.serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

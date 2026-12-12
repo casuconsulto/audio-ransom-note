@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ransom — casuconsulto.click</title>
+<meta name="description" content="type a sentence, hear it said word by word in stolen voices. words the corpus doesn't have are silently skipped.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ransom.casuconsulto.click/">
+<meta property="og:site_name" content="casuconsulto.click">
+<meta property="og:title" content="ransom — casuconsulto.click">
+<meta property="og:description" content="type a sentence, hear it said word by word in stolen voices. words the corpus doesn't have are silently skipped.">
+<meta property="og:image" content="https://ransom.casuconsulto.click/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ransom: cut-out letters spelling ransom on black, halftone dots">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ransom — casuconsulto.click">
+<meta name="twitter:description" content="type a sentence, hear it said word by word in stolen voices.">
+<meta name="twitter:image" content="https://ransom.casuconsulto.click/og-image.png">
+<script data-host="ransom" data-default-theme="hub">
+(function () {
+  'use strict';
+  var BOOT = {"hub":{"font":"gohu","palettes":[],"defaultPalette":null},"phosphor":{"font":"gohu","palettes":["green","amber","white"],"defaultPalette":"green"},"terminal":{"font":"mononoki","palettes":["afterglow","argonaut","atom","ayu-dark","ayu-light","ayu-mirage","batman","catppuccin-frappe","catppuccin-latte","catppuccin-macchiato","catppuccin-mocha","dracula","everforest-dark","everforest-light","gruvbox-dark","gruvbox-light","kanagawa","kanagawa-lotus","monokai","night-owl","nord","one-dark","one-light","oxocarbon","rose-pine","rose-pine-dawn","rose-pine-moon","solarized-dark","solarized-light","tango-dark","tokyo-night","tomorrow-night","tomorrow-night-bright","ubuntu"],"defaultPalette":"solarized-dark"},"bbs":{"font":"bigblueterm","palettes":["ansi","teal","magenta","mono","amber","green","white","c64"],"defaultPalette":"ansi"},"classic":{"font":"system","palettes":[],"defaultPalette":null},"gameboy":{"font":"proggyclean","palettes":[],"defaultPalette":null},"c64":{"font":"shuretechmono","palettes":[],"defaultPalette":null},"vhs":{"font":"hack","palettes":[],"defaultPalette":null},"paper":{"font":"daddytimemono","palettes":[],"defaultPalette":null},"midnight":{"font":"lekton","palettes":[],"defaultPalette":null},"synthwave":{"font":"fantasquesansm","palettes":[],"defaultPalette":null},"studio":{"font":"hack","palettes":[],"defaultPalette":null},"helm":{"font":"3270","palettes":[],"defaultPalette":null},"playa":{"font":"gohu","palettes":[],"defaultPalette":null}};
+  if (!BOOT) return;
+  var script = document.currentScript;
+  var cfg = (script && script.dataset) || {};
+  var offered = cfg.themes
+    ? cfg.themes.split(',').filter(function (id) { return BOOT[id]; })
+    : Object.keys(BOOT);
+  var fonts = cfg.fonts ? cfg.fonts.split(',') : null;
+  var fallback = (cfg.defaultTheme && BOOT[cfg.defaultTheme])
+    ? cfg.defaultTheme : offered[0];
+
+  var cookiePresent = false;
+  function readCookie() {
+    var prefix = 'casu-theme=';
+    var parts = document.cookie ? document.cookie.split(';') : [];
+    for (var i = 0; i < parts.length; i++) {
+      var part = parts[i].trim();
+      if (part.indexOf(prefix) === 0) {
+        cookiePresent = true;
+        try {
+          var state = JSON.parse(
+            decodeURIComponent(part.slice(prefix.length)));
+          return (state && state.v === 1) ? state : null;
+        } catch (e) {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
+  // legacy prefs, applied for paint only when no cookie exists
+  // yet; the component adopts them into the cookie on mount. two
+  // shapes exist in the wild: dashboard localStorage
+  // muse-dash-prefs, and the older site-wide toggle key
+  // casuconsulto-theme ("light" / "dark" — gigglebitch and the
+  // hub-language properties; light maps to paper, dark to hub).
+  // the host's own shape wins: dashboard reads its prefs first,
+  // everyone else reads the toggle key first.
+  function readLegacyDash() {
+    try {
+      var raw = window.localStorage &&
+        window.localStorage.getItem('muse-dash-prefs');
+      if (!raw) return null;
+      var prefs = JSON.parse(raw);
+      if (!prefs || typeof prefs !== 'object') return null;
+      var state = { theme: null, palettes: {}, font: null,
+                    fontLock: false };
+      if (prefs.theme === 'random') {
+        // legacy random has no recorded roll: roll one for paint.
+        // the component adopts this same painted theme on mount,
+        // so paint and adopted state agree (no flash, no switch).
+        state.theme = offered[Math.floor(
+          Math.random() * offered.length)];
+      } else if (typeof prefs.theme === 'string' && BOOT[prefs.theme]) {
+        state.theme = prefs.theme;
+        if (typeof prefs.palette === 'string') {
+          state.palettes[prefs.theme] = prefs.palette;
+        }
+      }
+      if (prefs.fontOverride && typeof prefs.font === 'string') {
+        state.font = prefs.font;
+        state.fontLock = true;
+      }
+      return (state.theme || state.font) ? state : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function readLegacyCasu() {
+    try {
+      var raw = window.localStorage &&
+        window.localStorage.getItem('casuconsulto-theme');
+      var theme = raw === 'light' ? 'paper'
+        : raw === 'dark' ? 'hub' : null;
+      if (!theme || offered.indexOf(theme) < 0) return null;
+      return { theme: theme, palettes: {}, font: null,
+               fontLock: false };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function readLegacy() {
+    return cfg.host === 'dashboard'
+      ? (readLegacyDash() || readLegacyCasu())
+      : (readLegacyCasu() || readLegacyDash());
+  }
+
+  var cookieState = readCookie();
+  var state = cookieState ||
+    (cookiePresent ? null : readLegacy()) ||
+    { theme: null, palettes: {}, font: null, fontLock: false };
+
+  var themeId = (state.theme && offered.indexOf(state.theme) >= 0)
+    ? state.theme : fallback;
+  var theme = BOOT[themeId];
+  var root = document.documentElement;
+  if (themeId) root.dataset.theme = themeId;
+
+  if (theme && theme.palettes.length) {
+    var wanted = state.palettes && state.palettes[themeId];
+    root.dataset.palette =
+      (theme.palettes.indexOf(wanted) >= 0)
+        ? wanted : theme.defaultPalette;
+  } else {
+    delete root.dataset.palette;
+  }
+
+  var font = null;
+  if (state.fontLock && state.font &&
+      (!fonts || fonts.indexOf(state.font) >= 0)) {
+    font = state.font;
+  } else if (theme && (!fonts || fonts.indexOf(theme.font) >= 0)) {
+    font = theme.font;
+  }
+  if (font) root.dataset.font = font;
+  else delete root.dataset.font;
+})();
+
+
+</script>
+<link rel="stylesheet" href="https://themes.casuconsulto.click/themes-all.css">
+<link rel="stylesheet" href="https://themes.casuconsulto.click/selector.css">
+<script src="https://themes.casuconsulto.click/selector.js" defer></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--theme-background,#050505);color:var(--theme-text,#eceade);
+ font-family:ui-monospace,monospace;padding:16px;max-width:640px;margin-inline:auto}
+h1{font-size:28px;margin:8px 0 2px;letter-spacing:.04em}
+.sub{color:var(--theme-muted,#a3a294);margin:0 0 16px;font-size:14px}
+.card{background:var(--theme-surface,#0b0b0a);border:2px solid var(--theme-border,#33332a);
+ border-radius:var(--theme-radius-card,3px);padding:14px;margin:0 0 14px}
+label{display:block;font-size:13px;color:var(--theme-muted,#a3a294);margin:10px 0 4px}
+textarea,input,select{width:100%;min-height:48px;padding:12px;font:inherit;font-size:17px;
+ background:var(--theme-surface-raised,#0e0e0c);color:var(--theme-text,#eceade);
+ border:2px solid var(--theme-border-strong,#3d3d33);border-radius:2px}
+textarea{min-height:84px;resize:vertical}
+button{min-height:52px;padding:12px 18px;font:inherit;font-size:17px;cursor:pointer;
+ background:var(--theme-positive,#00ff66);color:var(--theme-on-positive,#050505);
+ border:2px solid var(--theme-border-strong,#3d3d33);border-radius:2px;width:100%}
+button:disabled{opacity:.5}
+button.ghost{background:transparent;color:var(--theme-text,#eceade)}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.chip{min-height:44px;width:auto;padding:8px 12px;font-size:14px;
+ background:var(--theme-surface-raised,#0e0e0c);color:var(--theme-text,#eceade)}
+audio{width:100%;margin:10px 0}
+.word{padding:6px 0;border-bottom:1px solid var(--theme-border,#33332a);font-size:14px}
+.word b{color:var(--theme-positive,#00ff66)}
+.word.skip{color:var(--theme-muted,#a3a294);text-decoration:line-through}
+.err{color:var(--theme-danger,#ff5d5d);min-height:20px}
+.pill{display:none;position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));
+ background:#ff2e88;color:#fff;padding:6px 14px;border-radius:999px;font-size:13px;z-index:9}
+details summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.small{font-size:13px;color:var(--theme-muted,#a3a294)}
+</style>
+</head>
+<body>
+<h1>ransom</h1>
+<p class="sub">type a sentence. stolen voices say what they can. the rest is silence.</p>
+
+<div class="card" id="gate">
+ <form id="loginForm">
+  <label for="passcode">passcode</label>
+  <input id="passcode" name="password" type="password" autocomplete="current-password">
+  <input type="text" name="username" value="oz" autocomplete="username" hidden>
+  <p class="err" id="loginErr"></p>
+  <button type="submit">unlock</button>
+ </form>
+</div>
+
+<div id="app" hidden>
+ <div class="card">
+  <label for="text">sentence</label>
+  <textarea id="text">we never love the money</textarea>
+  <div class="chips" id="examples"></div>
+  <div class="row">
+   <div><label for="gap">gap (s)</label><input id="gap" type="number" step="0.01" min="-0.05" max="1" value="0"></div>
+   <div><label for="pitchVary">pitch vary (±st)</label><input id="pitchVary" type="number" step="0.5" min="0" max="6" value="0"></div>
+  </div>
+  <div class="row">
+   <div><label for="seed">seed</label><input id="seed" type="number" step="1" value="0"></div>
+   <div><label for="engine">engine</label>
+    <select id="engine"><option>rubberband</option><option>ffmpeg</option><option>phasevocoder</option></select></div>
+  </div>
+  <label for="artist">artist bias (optional)</label>
+  <input id="artist" type="text" placeholder="Glorb">
+  <p class="err" id="sayErr"></p>
+  <button id="sayBtn">say it</button>
+  <audio id="player" controls hidden></audio>
+  <p id="coverageLine"></p>
+  <div id="words"></div>
+ </div>
+
+ <div class="card">
+  <details><summary>what can it say? (coverage)</summary>
+   <div id="coveragePanel" class="small">loading…</div>
+  </details>
+ </div>
+
+ <div class="card">
+  <details><summary>theme / palette / font</summary>
+   <div id="casuMount"></div>
+  </details>
+  <p><button class="ghost" id="logoutBtn">log out</button></p>
+ </div>
+</div>
+<div class="pill" id="previewPill">preview</div>
+
+<script>
+'use strict';
+var $=function(id){return document.getElementById(id)};
+if(location.hostname.indexOf('.preview.')>-1)$('previewPill').style.display='block';
+var EXAMPLES=['we never love the money',
+ 'the refrigerator is full of photosynthesis and money',
+ 'i got money and i love my life',
+ 'hello water please thank you'];
+EXAMPLES.forEach(function(s){
+ var b=document.createElement('button');b.className='chip';b.type='button';b.textContent=s;
+ b.onclick=function(){$('text').value=s;say()};
+ $('examples').appendChild(b);
+});
+function showApp(authed){
+ $('gate').hidden=authed;$('app').hidden=!authed;
+ if(authed){loadCoverage();mountThemes();}
+}
+function mountThemes(){
+ if(window.CasuThemes&&!mountThemes.done){
+  mountThemes.done=true;
+  window.CasuThemes.mount($('casuMount'),{host:'ransom',defaultTheme:'hub',mode:'both'});
+ }
+}
+window.addEventListener('load',mountThemes);
+fetch('/api/me').then(function(r){return r.json()}).then(function(d){showApp(d.authed)});
+$('loginForm').addEventListener('submit',function(e){
+ e.preventDefault();
+ fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({passcode:$('passcode').value})})
+ .then(function(r){if(r.ok){showApp(true)}else{
+   return r.json().then(function(d){$('loginErr').textContent=d.error||'wrong passcode'})}});
+});
+$('logoutBtn').onclick=function(){
+ fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+ .then(function(){showApp(false)});
+};
+function say(){
+ $('sayBtn').disabled=true;$('sayErr').textContent='';
+ fetch('/api/say',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({text:$('text').value,gap:parseFloat($('gap').value)||0,
+   pitch_vary:parseFloat($('pitchVary').value)||0,seed:parseInt($('seed').value)||0,
+   engine:$('engine').value,artist:$('artist').value||null})})
+ .then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})})
+ .then(function(res){
+  $('sayBtn').disabled=false;
+  if(!res.ok){$('sayErr').textContent=res.d.error||'render failed';return}
+  var d=res.d,p=$('player');p.src=d.audio_url;p.hidden=false;p.play();
+  $('coverageLine').textContent='coverage: '+d.said+'/'+d.total+' words ('+d.coverage_pct+'%)'
+   +(d.skipped.length?'; skipped: '+d.skipped.join(', '):'');
+  $('words').innerHTML=d.words.map(function(w){
+   return w.skipped
+    ? '<div class="word skip">'+w.token+' — skipped (not in corpus)</div>'
+    : '<div class="word"><b>'+w.token+'</b> '+w.artist+' — '+w.song+' (conf '+w.confidence+')</div>';
+  }).join('');
+ }).catch(function(){$('sayBtn').disabled=false;$('sayErr').textContent='network error'});
+}
+$('sayBtn').onclick=say;
+function loadCoverage(){
+ fetch('/api/coverage').then(function(r){return r.json()}).then(function(d){
+  var cp=d.core_probe;
+  $('coveragePanel').innerHTML=
+   d.unique_words+' unique words, '+d.total_instances+' instances<br>'+
+   'core english probe: '+cp.have+'/'+cp.probe_size+' sayable ('+cp.coverage_pct+'%)<br>'+
+   'singletons: '+d.distribution.singletons+' · 5+ instances: '+d.distribution['5_plus']+'<br>'+
+   'top: '+d.top_words.slice(0,15).map(function(t){return t[0]+'('+t[1]+')'}).join(' ')+'<br>'+
+   '<details><summary>missing core words ('+cp.missing.length+')</summary>'+
+   cp.missing.join(', ')+'</details>';
+ });
+}
+</script>
+</body>
+</html>

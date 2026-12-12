@@ -1,0 +1,62 @@
+"""web service tests: auth gate, session tokens, say/coverage payloads.
+
+the say test runs against the real corpus db/blobs when present
+(local dev + box), and skips cleanly where they aren't (ci without
+the private corpus). auth tests are pure.
+"""
+import hashlib
+import os
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "web"))
+os.environ["RANSOM_PASSCODE_HASH"] = hashlib.sha256(b"test-pass").hexdigest()
+import server  # noqa: E402
+
+
+class TestAuth(unittest.TestCase):
+    def test_passcode(self):
+        self.assertTrue(server.passcode_ok("test-pass"))
+        self.assertTrue(server.passcode_ok(" test-pass\n"))  # paste-hardened
+        self.assertFalse(server.passcode_ok("wrong"))
+        self.assertFalse(server.passcode_ok(""))
+
+    def test_session_roundtrip_and_expiry(self):
+        tok = server.make_session(now=1_000_000)
+        self.assertTrue(server.valid_session(tok, now=1_000_100))
+        self.assertFalse(server.valid_session(
+            tok, now=1_000_000 + server.SESSION_TTL + 1))
+        self.assertFalse(server.valid_session(tok + "x", now=1_000_100))
+        self.assertFalse(server.valid_session(None))
+        self.assertFalse(server.valid_session("garbage"))
+
+
+@unittest.skipUnless((ROOT / "ransom.db").exists()
+                     and (ROOT / "blobs").exists(),
+                     "corpus db/blobs not present")
+class TestSayCoverage(unittest.TestCase):
+    def test_say_skips_missing(self):
+        payload = server.say_sentence(
+            "the refrigerator is full of money")
+        self.assertIn("refrigerator", payload["skipped"])
+        self.assertTrue(payload["audio_url"].startswith("/renders/"))
+        self.assertGreater(payload["duration_s"], 0)
+        self.assertLess(payload["coverage_pct"], 100)
+
+    def test_say_rejects_empty_and_unknown_engine(self):
+        with self.assertRaises(ValueError):
+            server.say_sentence("!!!")
+        with self.assertRaises(ValueError):
+            server.say_sentence("money", engine="nope")
+
+    def test_coverage_shape(self):
+        stats = server.coverage_payload()
+        self.assertGreater(stats["unique_words"], 0)
+        self.assertIn("coverage_pct", stats["core_probe"])
+        self.assertIsInstance(stats["top_words"][0], list)
+
+
+if __name__ == "__main__":
+    unittest.main()
