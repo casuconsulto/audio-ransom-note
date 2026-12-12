@@ -1,0 +1,23 @@
+# audio never enters git — stems, mixes, renders are local working material
+blobs/
+renders/
+auditions/
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+*.aac
+*.opus
+*.aiff
+
+# database + derived indexes (rebuildable from ingest, contains lyric text)
+*.db
+*.db-journal
+*.db-wal
+ransom.db
+
+# python
+__pycache__/
+*.pyc
+.venv/
