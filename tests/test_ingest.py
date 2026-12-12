@@ -57,6 +57,35 @@ class TestManifest(unittest.TestCase):
         self.assertEqual(artists, {"Glorb": 26, "Blorg": 9, "Kevin Gates": 1})
 
 
+class TestRegister(unittest.TestCase):
+    def test_register_without_filed_artist(self):
+        # corpus-v2 manifest entries have no filed_artist; register must
+        # fall back to artist instead of KeyError (watchdog, dec 12 2026)
+        import math
+        import wave
+        from array import array
+        from ransom_note.ingest import Ingest
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            wav_path = d / "mix.wav"
+            with wave.open(str(wav_path), "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+                frames = array("h", [int(8000 * math.sin(i / 10))
+                                     for i in range(16000)])
+                w.writeframes(frames.tobytes())
+            ing = Ingest(d / "t.db", d / "blobs", d / "work")
+            result = ing.register({
+                "external_id": "yt:test2", "artist": "Adele",
+                "title": "Rolling in the Deep", "album": None,
+                "duration_ms": 228000, "audio_url": wav_path.as_uri(),
+                "permalink_url": None, "rights_class": "private_only"})
+            self.assertIn("song_id", result)
+            row = ing.conn.execute(
+                "select name, aliases_json from artist").fetchone()
+            self.assertEqual(row[0], "Adele")
+            self.assertEqual(json.loads(row[1]), [])
+
+
 class TestSegmentation(unittest.TestCase):
     def words(self, specs):
         return [{"text": t, "start": s, "end": e, "segment": seg}

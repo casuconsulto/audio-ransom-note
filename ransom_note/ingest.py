@@ -118,7 +118,9 @@ class Ingest:
             "select id from artist where name=?", (entry["artist"],)).fetchone()
         if artist is None:
             artist_id = new_ulid()
-            aliases = [entry["filed_artist"]] if entry["filed_artist"] != entry["artist"] else []
+            # filed_artist (channel name) is optional: v2 manifest omits it
+            filed = entry.get("filed_artist") or entry["artist"]
+            aliases = [filed] if filed != entry["artist"] else []
             self.conn.execute("insert into artist values (?,?,?,?,?,?,?)",
                               (artist_id, entry["artist"], json.dumps(aliases),
                                entry["rights_class"], None, now_iso(), "manifest"))
