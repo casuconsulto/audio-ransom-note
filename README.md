@@ -25,7 +25,8 @@ arguably the real product.
   across several voices; identifiable as scrambled is the desired aesthetic.
 
 status: spec v0.2 ([SPEC.md](SPEC.md)); ingest pipeline built, corpus v1
-ingesting (36 retention-pond tracks: all Glorb + Blorg + Kevin Gates).
+complete (36 retention-pond tracks: all Glorb + Blorg + Kevin Gates —
+573 phrases, 6,687 words); renderer v0 built (hand-written edl -> wav).
 
 ## ingest
 
@@ -51,6 +52,71 @@ pipeline per track: register (download mix, hash into `blobs/`) -> separate
 `~/workspace/suno/whisper-venv`) -> segment phrases + rms/energy analysis
 into `ransom.db` (sqlite). core package is stdlib-only; heavy models run as
 subprocesses in their own venvs. `blobs/`, `work/`, and `*.db` are gitignored.
+
+## renderer
+
+an edl (edit decision list) is hand-writable yaml — comments carry the *why*
+of a splice — or json with the identical schema, for when the matcher starts
+generating them. events reference a `phrase_id` / `word_id`, or a
+`phrase_query` / `word_query` resolved against the db at load (resolved ids
+are what get hashed and stored, so renders stay reproducible).
+
+```bash
+# proof renders from corpus v1 (local only — renders/ is gitignored)
+python3 -m ransom_note.render examples/proof-phrase-dialogue.yaml
+python3 -m ransom_note.render examples/proof-ransom.yaml
+# -> renders/<edl-hash>.wav + renders/<edl-hash>.report.json
+#    (--out path, --force to ignore cache, --no-store to skip edl rows)
+```
+
+edl shape (see `examples/` for annotated proofs):
+
+```yaml
+title: my arrangement
+distribution_intent: private   # private | share_private | publish (spec §11)
+engine: rubberband             # default engine; per-event override allowed
+duck_db: 3.0                   # host bed ducking under events
+grid_bpm: 120                  # only needed for anchor: beat
+host:                          # optional; omit for ransom clips
+  external_id: yt:YlwBeTDFnFo
+  stem: instrumental           # instrumental | mix | vocal
+  start_s: 40.0
+  duration_s: 18.0
+events:
+  - phrase_id: 01M9...         # or word_id / phrase_query / word_query
+    at_s: 1.0                  # omit for sequential (ransom) placement
+    anchor: onset              # onset | free | beat (quantize to grid)
+    pitch_semitones: 3
+    stretch_to_s: 4.0          # xor stretch_ratio (>1 = longer)
+    gain_db: 0
+    crossfade_pre_ms: 15
+    crossfade_post_ms: 25
+```
+
+per event the renderer extracts core+handles sample-accurately, chooses cut
+points inside the handles (energy minimum snapped to a zero crossing),
+stretches/repitches, loudness-matches to the host bed (intruder slightly
+under by default, `intruder_offset_db`), applies equal-power edge crossfades,
+ducks the bed, then masters to a target rms with a true-peak ceiling. the
+report json carries per-event applied shift/stretch/gain, chosen cut points,
+warnings, and the clearance manifest. deterministic: same edl + blobs =
+identical wav bytes; renders are cached by edl hash. edls are persisted to
+the `edl`/`edl_event` tables (full canonical edl in `edl.edl_json`).
+
+dsp engines, one interface, selectable per render/event — pick-by-ear
+(spec §13.5) is still open; v0 makes comparison possible:
+
+- `rubberband` — ffmpeg's rubberband filter (librubberband is linked into
+  the vm's ffmpeg). the quality candidate.
+- `ffmpeg` — `asetrate` + `atempo` chain. cheap classic, formants move.
+- `phasevocoder` — small numpy phase vocoder in `ransom_note/dsp.py`.
+  librosa is not installed on this vm and downloads are out of bounds, so
+  this stands in behind the same interface until librosa lands.
+
+rights are structural: `distribution_intent: publish` refuses to render
+if any source (host included) is not `own|licensed|public_domain`;
+`share_private` renders with a loud warning naming the private-only
+material. corpus v1 is all `private_only`, so its renders stay local.
 
 no audio lives in this repo — no stems, no renders, no commercial lyric sheets.
 code, spec, tests, and synthetic fixtures only. stems and the database stay on
