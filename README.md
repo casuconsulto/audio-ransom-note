@@ -118,6 +118,35 @@ if any source (host included) is not `own|licensed|public_domain`;
 `share_private` renders with a loud warning naming the private-only
 material. corpus v1 is all `private_only`, so its renders stay local.
 
+## say + coverage (ransom-mode driver)
+
+```bash
+python3 -m ransom_note.say "we never love the money"
+python3 -m ransom_note.say --dry-run "the refrigerator is full of photosynthesis"
+python3 -m ransom_note.say --gap 0.05 --seed 7 --pitch-vary 2 --artist Glorb "i got money"
+python3 -m ransom_note.coverage            # what can the corpus say
+python3 -m ransom_note.coverage --missing --json
+```
+
+`say` tokenizes a sentence, picks the best corpus instance per word
+(confidence, duration sanity, artist variety — ranking documented in
+`ransom_note/say.py`), builds an edl programmatically (free anchor,
+sequential, gap 0 by default: 0.12s gaps were "very spaced out"), and
+renders through the renderer above. words the corpus doesn't have are
+**silently skipped in the audio** and listed in the terminal report
+with the sentence's coverage % — the vocabulary is learned by driving
+it. `--seed` shuffles near-tie instance choices (same seed = same
+render), `--pitch`/`--pitch-vary` shift pitch globally/per-word,
+`--dry-run` shows choices + skips without rendering.
+
+`coverage` reports exact corpus-internal stats (unique words, instance
+distribution, per-artist unique/exclusive words, top words) plus
+coverage against a hand-assembled core-english probe list (~416
+everyday words in `ransom_note/coverage.py` — a probe, not an
+authority; there is no dictionary on the vm). corpus v1: 1,457 unique
+words, 65.1% of the probe sayable. no "refrigerator", no "photosynthesis",
+no "hello" — but "bitch" 57 times.
+
 no audio lives in this repo — no stems, no renders, no commercial lyric sheets.
 code, spec, tests, and synthetic fixtures only. stems and the database stay on
 oz's machines; commercial material is private-generation only by design
