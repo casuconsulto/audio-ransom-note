@@ -3,9 +3,24 @@
 imports). faster-whisper, word timestamps, offline only: model must already
 be cached; HF_HUB_OFFLINE is set by the caller and a cache miss is an error,
 never a download. usage: _transcribe_worker.py <wav> <out.json> [model]
+
+audio is decoded with ffmpeg to 16k mono float32 and passed as an array:
+faster-whisper's own decode path (PyAV) is version-incompatible in this venv
+(av.open metadata_errors), a known trap from the lyric-video work.
 """
 import json
+import subprocess
 import sys
+
+
+def decode_16k_mono(path: str):
+    import numpy as np
+    proc = subprocess.run(
+        ["ffmpeg", "-v", "quiet", "-i", path, "-ac", "1", "-ar", "16000",
+         "-f", "f32le", "-"], capture_output=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg decode failed: {proc.stderr[-500:]}")
+    return np.frombuffer(proc.stdout, dtype=np.float32)
 
 
 def main() -> None:
@@ -13,8 +28,9 @@ def main() -> None:
     model_name = sys.argv[3] if len(sys.argv) > 3 else "small"
     from faster_whisper import WhisperModel
     model = WhisperModel(model_name, device="cpu", compute_type="int8")
+    audio = decode_16k_mono(wav)
     segments, info = model.transcribe(
-        wav, language="en", word_timestamps=True, vad_filter=False,
+        audio, language="en", word_timestamps=True, vad_filter=False,
         beam_size=5, condition_on_previous_text=False)
     words, segs = [], []
     for i, seg in enumerate(segments):
