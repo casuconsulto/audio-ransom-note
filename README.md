@@ -147,6 +147,15 @@ authority; there is no dictionary on the vm). corpus v1: 1,457 unique
 words, 65.1% of the probe sayable. no "refrigerator", no "photosynthesis",
 no "hello" — but "bitch" 57 times.
 
+## web interface
+
+`web/server.py` — phone-first ui for the say driver at
+ransom.casuconsulto.click (preview: ransom.preview.casuconsulto.click,
+same service). passcode-gated: shell + og image public, every corpus
+api and rendered wav behind oz's session cookie. runs on the cloudzy
+box behind caddy because say/render need the db, blobs, and
+ffmpeg/rubberband. architecture + corpus-sync path: `docs/web.md`.
+
 no audio lives in this repo — no stems, no renders, no commercial lyric sheets.
 code, spec, tests, and synthetic fixtures only. stems and the database stay on
 oz's machines; commercial material is private-generation only by design
