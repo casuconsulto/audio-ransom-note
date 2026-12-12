@@ -1,0 +1,41 @@
+# proof render 1: phrase dialogue over a host instrumental bed (spec §8/§10).
+# host: Gary Hit'Em instrumental window; intruders answer over it.
+# material chosen by db query: high-confidence phrases (conf >= 0.94 except
+# the Kevin Gates line, his best in range at 0.78). ids are ransom.db-local;
+# phrase_query would resolve the same lines by text on a fresh ingest.
+# distribution stays private: corpus v1 is private_only (spec §11).
+title: proof — phrase dialogue over Gary bed
+distribution_intent: private
+engine: rubberband
+duck_db: 3.0
+host:
+  external_id: yt:YlwBeTDFnFo   # Glorb — Gary Hit'Em
+  stem: instrumental
+  start_s: 40.0
+  duration_s: 18.0
+events:
+  # Blorg answers first, untouched, on the grid-ish (free placement)
+  - phrase_id: 01M9MHG79E2Y7FQ7ZQQCR5BQPQ   # Blorg — MY SWAMP, conf 0.9446
+    at_s: 1.0
+    anchor: free
+    note: intruder 1, no dsp — baseline seam
+  # Glorb repitched up a minor third, rubberband
+  - phrase_id: 01M9MJ0RST9R7M55WF0FXHNQ3J   # Glorb — ATLANTIS, conf 0.9948
+    at_s: 4.5
+    anchor: onset
+    pitch_semitones: 3
+    note: repitch proof
+  # Blorg time-stretched to a 4s slot via the ffmpeg engine
+  - phrase_id: 01M9MH2V2ACX4XVTAJ7KN3EM7J   # Blorg — MMKAY, conf 0.9294
+    at_s: 8.5
+    anchor: onset
+    stretch_to_s: 4.0
+    engine: ffmpeg
+    note: stretch proof, engine comparison vs rubberband above
+  # Kevin Gates closes, phase vocoder engine, slight gain lift
+  - phrase_id: 01M9P03Q41ZYKNHDH01DZR1S9W   # Kevin Gates — Fuk Em, conf 0.7806
+    at_s: 13.5
+    anchor: onset
+    engine: phasevocoder
+    gain_db: 1.0
+    note: third engine, third artist

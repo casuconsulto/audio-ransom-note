@@ -24,3 +24,6 @@ __pycache__/
 
 # ingest scratch (downloads, demucs output, transcripts)
 work/
+
+logs/
+*.db-shm

@@ -1,0 +1,28 @@
+# proof render 2: ransom mode (spec §10) — one sentence assembled
+# word-by-word from different tracks, free anchor, sequential placement,
+# per-word original reverb kept (no shared send, no loudness match to a
+# host because there is no host). seams are the aesthetic.
+# sentence: "we never love the money" — five words, four artists/tracks,
+# every word conf >= 0.95 by db query.
+title: proof — ransom sentence
+distribution_intent: private
+engine: rubberband
+loudness_match: false
+events:
+  - word_id: 01M9NG25AKRNSEYF5RKRBXRESD   # we — Glorb, Dumb Bell, conf 1.0
+    anchor: free
+    gap_s: 0.12
+  - word_id: 01M9NJ0043N96SCB7YDSDH88T9   # never — Glorb, GHOST IN THE SHELL, conf 1.0
+    anchor: free
+    gap_s: 0.12
+    pitch_semitones: -2
+  - word_id: 01M9P03Q5JSP1B7FPXPSKT3781   # love — Kevin Gates, Fuk Em, conf 0.99
+    anchor: free
+    gap_s: 0.12
+  - word_id: 01M9MH2TT5BYY1YNPG8E3VJQDX   # the — Blorg, MMKAY, conf 1.0
+    anchor: free
+    gap_s: 0.12
+    pitch_semitones: 2
+  - word_id: 01M9NZ0G7JYRFQH7DVXEDWSRPR   # money — Glorb, The Bottom, conf 1.0
+    anchor: free
+    stretch_ratio: 1.25
