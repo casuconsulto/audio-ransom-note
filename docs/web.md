@@ -111,3 +111,26 @@ oz: content served via an api on api.casuconsulto.click, and
   carry `x-served-from` + `x-env-source`, pink pill shows in
   preview mode and tap clears. still one backend behind both
   modes — a second preview instance is the owed phase-5 slice.
+
+## word-instance feedback flags (dec 13, 2026)
+
+oz: a sample that doesn't say the word (tommy wright iii "bitch")
+kept getting picked — flag it from the render report and weight
+against it. shape:
+
+- each said-word row in the report has a `flag` button (44px tap
+  target); tap posts `POST /api/flag {word_id, verdict:"wrong"}`
+  (authed, 401 without session), row shows `flagged`, no reload.
+  `/api/say` words[] carry `word_id` + `flagged_fallback`.
+- verdicts: `wrong` (hard exclusion while any unflagged instance
+  exists; if all instances are wrong, least-flagged fallback,
+  marked in the report), `cut_off` (-0.35), `great` (+0.15).
+  append-only rows, latest verdict per instance is effective.
+  only `wrong` has ui so far; the others are api-ready.
+- storage: `flags.db` beside the *resolved* ransom.db, never
+  inside it — corpus sync replaces the box ransom.db vm -> box, so
+  flags in ransom.db would be clobbered. sync-corpus.sh and driver
+  deploy sets never touch flags.db; preview shares prod's via the
+  corpus symlink resolution; sync pulls box flags back and merges
+  (union by row id) into the vm copy for cli ranking + backup.
+  see ransom_note/flags.py.

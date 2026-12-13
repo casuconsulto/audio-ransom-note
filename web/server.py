@@ -137,6 +137,7 @@ def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
     from ransom_note import dsp
     from ransom_note.edl import ENGINES, resolve
     from ransom_note.render import render, store_edl
+    from ransom_note.flags import flags_path_for, load_flags
     from ransom_note.say import (build_edl, choose, load_candidates,
                                 parse_input)
 
@@ -152,14 +153,17 @@ def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
     choices = choose(tokens, load_candidates(conn), seed=seed,
                      artist_bias=artist or None,
                      puncts=[p.punct for p in parsed],
-                     params=[p.params for p in parsed])
+                     params=[p.params for p in parsed],
+                     flags=load_flags(flags_path_for(ROOT / "ransom.db")))
     words = [{
         "token": ch.token,
         "skipped": ch.candidate is None,
+        "word_id": ch.candidate.word_id if ch.candidate else None,
         "artist": ch.candidate.artist if ch.candidate else None,
         "song": ch.candidate.song if ch.candidate else None,
         "confidence": (round(ch.candidate.confidence, 2)
                        if ch.candidate else None),
+        "flagged_fallback": ch.flagged_fallback,
     } for ch in choices]
     said = sum(1 for ch in choices if ch.candidate)
     if not said:
@@ -188,6 +192,33 @@ def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
         "skipped": [ch.token for ch in choices if ch.candidate is None],
         "words": words,
     }
+
+
+def flag_word(word_id: str, verdict: str) -> dict:
+    """record feedback on one word instance (oz dec 13 2026).
+
+    persists to flags.db beside the resolved ransom.db — never into
+    ransom.db itself, which corpus sync replaces vm -> box. raises
+    ValueError on unknown verdict / word_id not in the corpus."""
+    import sqlite3
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from ransom_note.flags import flags_path_for, record_flag
+    conn = sqlite3.connect(ROOT / "ransom.db")
+    try:
+        row = conn.execute(
+            "select w.lemma, a.name from word w"
+            " join artist a on a.id = w.artist_id where w.id = ?",
+            (word_id,)).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        raise ValueError("unknown word_id")
+    stored = record_flag(flags_path_for(ROOT / "ransom.db"),
+                         word_id, verdict, source="web")
+    return {"ok": True, "word_id": word_id, "verdict": verdict,
+            "lemma": row[0], "artist": row[1],
+            "flag_id": stored["id"]}
 
 
 def coverage_payload() -> dict:
@@ -391,6 +422,15 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:  # render crash -> json, not a dropped socket
                 print(f"say failed: {exc!r}", flush=True)
                 return self._json(500, {"error": "render failed"})
+            return self._json(200, payload)
+        if path == "/api/flag":
+            if not self._authed():
+                return self._json(401, {"error": "passcode required"})
+            try:
+                payload = flag_word(str(body.get("word_id") or ""),
+                                    str(body.get("verdict") or "wrong"))
+            except ValueError as exc:
+                return self._json(400, {"error": str(exc)})
             return self._json(200, payload)
         return self._json(404, {"error": "not found"})
 

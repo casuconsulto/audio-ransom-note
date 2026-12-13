@@ -173,6 +173,12 @@ audio{width:100%;margin:10px 0}
 .word{padding:6px 0;border-bottom:1px solid var(--theme-border,#33332a);font-size:14px}
 .word b{color:var(--theme-positive,#00ff66)}
 .word.skip{color:var(--theme-muted,#a3a294);text-decoration:line-through}
+.word{display:flex;align-items:center;gap:8px}
+.word .wtext{flex:1}
+.word .flagbtn{min-height:44px;min-width:44px;width:auto;padding:8px 10px;
+ font-size:13px;background:transparent;color:var(--theme-muted,#a3a294)}
+.word.flagged{opacity:.55}
+.word.flagged .flagbtn{color:var(--theme-danger,#ff5d5d)}
 .err{color:var(--theme-danger,#ff5d5d);min-height:20px}
 .pill{display:none;position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));
  background:#ff2e88;color:#fff;padding:6px 14px;border-radius:999px;font-size:13px;z-index:9}
@@ -308,9 +314,23 @@ function say(){
    +(d.skipped.length?'; skipped: '+d.skipped.join(', '):'');
   $('words').innerHTML=d.words.map(function(w){
    return w.skipped
-    ? '<div class="word skip">'+w.token+' — skipped (not in corpus)</div>'
-    : '<div class="word"><b>'+w.token+'</b> '+w.artist+' — '+w.song+' (conf '+w.confidence+')</div>';
+    ? '<div class="word skip"><span class="wtext">'+esc(w.token)+' — skipped (not in corpus)</span></div>'
+    : '<div class="word"><span class="wtext"><b>'+esc(w.token)+'</b> '+esc(w.artist)+' — '+esc(w.song)+' (conf '+w.confidence+')'
+      +(w.flagged_fallback?' · all instances flagged wrong, least-flagged pick':'')
+      +'</span><button type="button" class="flagbtn" data-word-id="'+esc(w.word_id||'')+'" title="this sample does not say that word">flag</button></div>';
   }).join('');
+  Array.prototype.forEach.call(document.querySelectorAll('.flagbtn'),function(b){
+   b.onclick=function(){
+    b.disabled=true;
+    api('/api/flag',{method:'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({word_id:b.getAttribute('data-word-id'),verdict:'wrong'})})
+    .then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})})
+    .then(function(res){
+     if(res.ok){b.textContent='flagged';b.parentNode.classList.add('flagged');}
+     else{b.disabled=false;b.textContent='retry flag';}
+    }).catch(function(){b.disabled=false;b.textContent='retry flag';});
+   };
+  });
  }).catch(function(){$('sayBtn').disabled=false;$('sayErr').textContent='network error'});
 }
 $('sayBtn').onclick=say;

@@ -10,11 +10,30 @@
 # sees rows pointing at blobs that have not arrived yet.
 # box edl history is disposable cache; vm db is canonical
 # (docs/web.md).
+# flags.db is the exception (oz dec 13 2026): word-instance
+# feedback is written on the box, so it lives outside ransom.db
+# and this script never pushes/overwrites it — instead it pulls
+# the box copy back and merges (union by row id) into the vm
+# flags.db before pushing the corpus, so cli ranking sees web
+# flags and neither side can clobber the other.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SSH="ssh -i /home/hatch/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ProxyCommand=none -p 22"
 DEST="tacitus@cloud.casuconsulto.click:/srv/projects/ransom"
+
+# pull box flags first (best effort: absent until first flag)
+boxflags="$(mktemp /tmp/ransom-box-flags.XXXXXX.db)"
+if rsync -az -e "$SSH" "$DEST/flags.db" "$boxflags" 2>/dev/null; then
+  python3 - "$boxflags" <<'PY'
+import sys
+from pathlib import Path
+from ransom_note.flags import merge_flags
+added = merge_flags(Path(sys.argv[1]), Path("flags.db"))
+print(f"flags merge: +{added} from box")
+PY
+fi
+rm -f "$boxflags"
 
 rsync -az -e "$SSH" blobs/ "$DEST/blobs/"
 

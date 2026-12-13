@@ -21,6 +21,12 @@ instance ranking (best first, all deterministic given --seed):
         - same-song-as-previous-word penalty (artist variety; smaller
           penalty for same artist, different song)
         - exact-instance-reuse penalty within one sentence
+        - feedback flags (oz dec 13 2026, flags.py): an instance
+          whose latest verdict is 'wrong' is excluded outright while
+          any unflagged instance exists; if ALL instances are
+          'wrong', the pool stays and each takes a per-flag penalty
+          (least-flagged wins, choice marked flagged_fallback).
+          'cut_off' demotes, 'great' boosts.
         + --artist bias bonus
         + seeded jitter (only when --seed != 0; magnitude small enough
           to shuffle near-ties, not to pick garbage)
@@ -248,6 +254,9 @@ class Choice:
     candidate: Candidate | None  # None = skipped, not in corpus
     punct: str = ""  # punctuation after this token in the input
     params: WordParams | None = None  # per-word params, if notated
+    # True when every instance was flagged 'wrong' and the pick is
+    # the least-flagged fallback (reported, never silent)
+    flagged_fallback: bool = False
 
 
 def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
@@ -298,12 +307,19 @@ def _duration_penalty(word: str, duration_s: float) -> float:
 def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
            seed: int = 0, artist_bias: str | None = None,
            puncts: list[str] | None = None,
-           params: list[WordParams | None] | None = None) -> list[Choice]:
+           params: list[WordParams | None] | None = None,
+           flags: dict | None = None) -> list[Choice]:
     """pick one instance per token; missing words come back as skips.
 
     a per-word artist param pins that token: only that artist's
     instances are candidates, and if they have none the word skips
-    (no silent fallback to another voice)."""
+    (no silent fallback to another voice).
+
+    flags (word_id -> flags.WordFlag, oz dec 13 2026): 'wrong'
+    instances are hard-excluded while any unflagged instance exists
+    (artist pin included — a pin to an artist whose only instance
+    is flagged wrong falls back within the pin, marked
+    flagged_fallback, rather than skipping or escaping the pin)."""
     rng = random.Random(seed)
     choices: list[Choice] = []
     prev: Candidate | None = None
@@ -318,9 +334,22 @@ def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
         if not cands:
             choices.append(Choice(tok, None, punct, wp))
             continue
+        flags = flags or {}
+        unflagged = [c for c in cands
+                     if not (flags.get(c.word_id)
+                             and flags[c.word_id].wrong)]
+        all_wrong = not unflagged
+        if unflagged:
+            cands = unflagged
         best: Candidate | None = None
         for c in cands:
             score = c.confidence - _duration_penalty(tok, c.duration_s)
+            flag = flags.get(c.word_id)
+            if flag is not None:
+                score += flag.score_adjustment()
+                if all_wrong:
+                    from .flags import WRONG_FALLBACK_PENALTY
+                    score -= WRONG_FALLBACK_PENALTY * flag.wrong_count
             if prev is not None:
                 if c.song_id == prev.song_id:
                     score -= 0.25
@@ -337,7 +366,8 @@ def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
                     or (scored.score == best.score
                         and scored.word_id < best.word_id)):
                 best = scored
-        choices.append(Choice(tok, best, punct, wp))
+        choices.append(Choice(tok, best, punct, wp,
+                              flagged_fallback=all_wrong))
         used.add(best.word_id)
         prev = best
     return choices
@@ -411,7 +441,10 @@ def report(choices: list[Choice]) -> str:
         else:
             c = ch.candidate
             lines.append(f"  {ch.token:<16} {c.artist} — {c.song} "
-                         f"(conf {c.confidence:.2f}, {c.duration_s:.2f}s)")
+                         f"(conf {c.confidence:.2f}, {c.duration_s:.2f}s)"
+                         + (" [all instances flagged wrong — "
+                            "least-flagged fallback]"
+                            if ch.flagged_fallback else ""))
     said = sum(1 for ch in choices if ch.candidate)
     total = len(choices)
     pct = 100.0 * said / total if total else 0.0
@@ -470,10 +503,12 @@ def main(argv=None) -> int:
         print("nothing to say: no words in input", file=sys.stderr)
         return 2
     conn = dbmod.connect(args.db)
+    from .flags import flags_path_for, load_flags
     choices = choose(tokens, load_candidates(conn), seed=args.seed,
                      artist_bias=args.artist,
                      puncts=[p.punct for p in parsed],
-                     params=[p.params for p in parsed])
+                     params=[p.params for p in parsed],
+                     flags=load_flags(flags_path_for(args.db)))
     print(report(choices))
     if not any(ch.candidate for ch in choices):
         print("corpus can't say any of that — nothing rendered")
