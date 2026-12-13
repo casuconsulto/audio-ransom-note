@@ -1,6 +1,8 @@
 """acquire corpus v2 audio via yt-dlp (retention-pond mechanism, vm egress).
 
-reads corpus-v2.json, downloads bestaudio->mp3 to work/v2/<id>.mp3
+reads corpus-v2.json (or a manifest path given as argv[1], e.g. the
+tom waits addendum corpus-v2-waits.json), downloads bestaudio->mp3
+to work/v2/<id>.mp3
 (outside git), skips files already present, sleeps between downloads,
 stops the whole run on a youtube wall (403/sign-in/bot) instead of
 hammering. per-track failures are logged and listed, never substituted.
@@ -15,7 +17,10 @@ WALL_MARKERS = ("403", "sign in to confirm", "not a bot", "rate-limit", "429")
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    manifest = json.loads((ROOT / "corpus-v2.json").read_text())
+    manifest_path = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "corpus-v2.json"
+    if not manifest_path.is_absolute():
+        manifest_path = ROOT / manifest_path
+    manifest = json.loads(manifest_path.read_text())
     done = skipped = 0
     failed = []
     for t in manifest["tracks"]:
