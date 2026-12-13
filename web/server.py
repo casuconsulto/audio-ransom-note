@@ -216,6 +216,26 @@ class Handler(BaseHTTPRequestHandler):
                            self.headers.get("Cookie"),
                            self.headers.get("Host"))
 
+    def _cors(self) -> dict:
+        """the canonical page is a shell; content comes from
+        api.casuconsulto.click/ransom (oz dec 13), so the ransom
+        origins need credentialed cors. allowlist, never *."""
+        origin = self.headers.get("Origin") or ""
+        if origin in ("https://ransom.casuconsulto.click",
+                      "https://ransom.preview.casuconsulto.click"):
+            return {"Access-Control-Allow-Origin": origin,
+                    "Access-Control-Allow-Credentials": "true",
+                    "Vary": "Origin"}
+        return {}
+
+    def do_OPTIONS(self):
+        extra = self._cors()
+        extra.update({
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Max-Age": "86400"})
+        self._send(204, b"", "text/plain", extra)
+
     def _send(self, code: int, body: bytes, ctype: str,
               extra: dict | None = None):
         mode, source, set_cookie = self._env()
@@ -227,6 +247,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("x-env-source", source)
         if set_cookie:
             self.send_header("Set-Cookie", set_cookie)
+        for k, v in self._cors().items():
+            self.send_header(k, v)
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()

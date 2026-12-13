@@ -90,3 +90,24 @@ the box is disposable cache, the vm db is canonical.
 - oz iphone tap-through + bitwarden first-login save.
 - prod dns: ransom.casuconsulto.click A -> box ip via porkbun;
   until then only the preview vhost resolves (wildcard dns).
+
+## api host + env override (dec 13, 2026)
+
+oz: content served via an api on api.casuconsulto.click, and
+`?env=preview` must work on canonical. shape now:
+
+- `api.casuconsulto.click/ransom/*` and `/ransom-preview/*` are
+  caddy `handle_path` routes on the ec2 box proxying (prefix
+  stripped) to the cloudzy ransom service prod/preview vhosts.
+  the backend/corpus stay on cloudzy; the api host is the public
+  content address.
+- the canonical page is a shell: its js calls the api host
+  (`/ransom`, or `/ransom-preview` in preview mode) with
+  `credentials: include`. server answers credentialed cors for
+  exactly the two ransom origins.
+- env override follows the site toggle contract: `?env=preview|prod`
+  sticks via `casu-env-ransom` cookie (30d), `?env=clear` drops it,
+  precedence query > cookie > preview hostname > prod, responses
+  carry `x-served-from` + `x-env-source`, pink pill shows in
+  preview mode and tap clears. still one backend behind both
+  modes — a second preview instance is the owed phase-5 slice.

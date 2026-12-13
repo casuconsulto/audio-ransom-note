@@ -240,9 +240,17 @@ var $=function(id){return document.getElementById(id)};
  var mode=(q==='preview'||q==='prod')?q:(q==='clear'
   ?(location.hostname.indexOf('.preview.')>-1?'preview':'prod')
   :(c||(location.hostname.indexOf('.preview.')>-1?'preview':'prod')));
+ window.__ransomMode=mode;
  if(mode==='preview'){var p=$('previewPill');p.style.display='block';
   p.title='tap to clear env override';p.style.cursor='pointer';
   p.onclick=function(){location.search='?env=clear'};}})();
+// content is served by the api host (oz dec 13): canonical page is
+// just the shell, say/coverage/renders come from api.casuconsulto.click
+var API=(location.hostname==='api.casuconsulto.click')?''
+ :'https://api.casuconsulto.click/'+(window.__ransomMode==='preview'
+   ?'ransom-preview':'ransom');
+function api(path,opts){opts=opts||{};opts.credentials='include';
+ return fetch(API+path,opts)}
 var EXAMPLES=['we never love the money',
  'the refrigerator is full of photosynthesis and money',
  'i got money and i love my life',
@@ -263,21 +271,21 @@ function mountThemes(){
  }
 }
 window.addEventListener('load',mountThemes);
-fetch('/api/me').then(function(r){return r.json()}).then(function(d){showApp(d.authed)});
+api('/api/me').then(function(r){return r.json()}).then(function(d){showApp(d.authed)});
 $('loginForm').addEventListener('submit',function(e){
  e.preventDefault();
- fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},
+ api('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({passcode:$('passcode').value})})
  .then(function(r){if(r.ok){showApp(true)}else{
    return r.json().then(function(d){$('loginErr').textContent=d.error||'wrong passcode'})}});
 });
 $('logoutBtn').onclick=function(){
- fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+ api('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
  .then(function(){showApp(false)});
 };
 function say(){
  $('sayBtn').disabled=true;$('sayErr').textContent='';
- fetch('/api/say',{method:'POST',headers:{'Content-Type':'application/json'},
+ api('/api/say',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({text:$('text').value,gap:parseFloat($('gap').value)||0,
    pitch_vary:parseFloat($('pitchVary').value)||0,seed:parseInt($('seed').value)||0,
    engine:$('engine').value,artist:$('artist').value||null})})
@@ -285,7 +293,7 @@ function say(){
  .then(function(res){
   $('sayBtn').disabled=false;
   if(!res.ok){$('sayErr').textContent=res.d.error||'render failed';return}
-  var d=res.d,p=$('player');p.src=d.audio_url;p.hidden=false;p.play();
+  var d=res.d,p=$('player');p.src=API+d.audio_url;p.crossOrigin='use-credentials';p.hidden=false;p.play();
   $('coverageLine').textContent='coverage: '+d.said+'/'+d.total+' words ('+d.coverage_pct+'%)'
    +(d.skipped.length?'; skipped: '+d.skipped.join(', '):'');
   $('words').innerHTML=d.words.map(function(w){
@@ -297,7 +305,7 @@ function say(){
 }
 $('sayBtn').onclick=say;
 function loadCoverage(){
- fetch('/api/coverage').then(function(r){return r.json()}).then(function(d){
+ api('/api/coverage').then(function(r){return r.json()}).then(function(d){
   var cp=d.core_probe;
   $('coveragePanel').innerHTML=
    d.unique_words+' unique words, '+d.total_instances+' instances<br>'+
