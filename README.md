@@ -132,8 +132,11 @@ python3 -m ransom_note.coverage --missing --json
 `say` tokenizes a sentence, picks the best corpus instance per word
 (confidence, duration sanity, artist variety — ranking documented in
 `ransom_note/say.py`), builds an edl programmatically (free anchor,
-sequential, gap 0 by default: 0.12s gaps were "very spaced out"), and
-renders through the renderer above. words the corpus doesn't have are
+sequential), and renders through the renderer above. joins are timed
+by the gap model (`ransom_note/timing.py`, docs/timing-model.md):
+per-join gaps predicted from the corpus's own word pairs, mapped to
+speech-like timing with punctuation pauses — `--timing constant
+--gap 0` restores the old tight butt-joins. words the corpus doesn't have are
 **silently skipped in the audio** and listed in the terminal report
 with the sentence's coverage % — the vocabulary is learned by driving
 it. `--seed` shuffles near-tie instance choices (same seed = same
