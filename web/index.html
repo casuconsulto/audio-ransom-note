@@ -247,16 +247,18 @@ details summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
   <p><button class="ghost" id="logoutBtn">log out</button></p>
  </div>
 </div>
-<div class="pill" id="previewPill">preview</div>
+<div class="pill" id="previewPill">(under development)</div>
 
 <script>
 'use strict';
 var $=function(id){return document.getElementById(id)};
 (function(){var q=new URLSearchParams(location.search).get('env');
- var c=(document.cookie.match(/(?:^|; )casu-env-ransom=(preview|prod)/)||[])[1];
+ var c=(document.cookie.match(/(?:^|; )casu-env-ransom=(preview|prod|dev|development)/)||[])[1];
+ if(c==='dev'||c==='development')c='preview';
  var srv='__RANSOM_SERVER_MODE__';
  var dflt=(location.hostname.indexOf('.preview.')>-1)?'preview'
   :((srv==='preview'||srv==='prod')?srv:'prod');
+ if(q==='dev'||q==='development')q='preview';
  var mode=(q==='preview'||q==='prod')?q:(q==='clear'?dflt:(c||dflt));
  window.__ransomMode=mode;
  if(mode==='preview'){var p=$('previewPill');p.style.display='block';

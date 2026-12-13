@@ -46,6 +46,18 @@ class TestEnvOverride(unittest.TestCase):
         self.assertEqual((mode, source), ("preview", "query"))
         self.assertIn("casu-env-ransom=preview", cookie)
 
+    def test_dev_aliases_mean_preview(self):
+        # oz dec 13 2026: dev/development alias preview,
+        # cookie stores canonical preview; pill wording is
+        # development, identifiers stay preview.
+        for spelling in ("preview", "dev", "development"):
+            mode, source, cookie = server.resolve_env(
+                f"env={spelling}", None, "ransom.casuconsulto.click")
+            self.assertEqual((mode, source), ("preview", "query"))
+            self.assertIn("casu-env-ransom=preview", cookie)
+        html = (ROOT / "web" / "index.html").read_text()
+        self.assertIn('id="previewPill">(under development)<', html)
+
     def test_cookie_wins_over_host(self):
         mode, source, cookie = server.resolve_env(
             "", "casu-env-ransom=preview", "ransom.casuconsulto.click")

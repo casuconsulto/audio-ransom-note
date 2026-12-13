@@ -114,12 +114,16 @@ def switch_mode(now: float | None = None, fetch=None) -> str:
 def resolve_env(query: str, cookie_header: str | None,
                 host: str | None,
                 switch: str | None = None) -> tuple[str, str, str | None]:
-    """prod/preview resolution, toggle contract: ?env=preview|prod
-    wins and sticks via cookie (30d, SameSite=Lax, js-readable),
+    """prod/development resolution, toggle contract:
+    ?env=preview|prod wins and sticks via cookie (30d,
+    SameSite=Lax, js-readable); dev/development alias preview
+    (oz dec 13 2026), normalized to canonical preview,
     ?env=clear drops the cookie back to the default. precedence
     query > cookie > preview hostname > budget switch > prod.
     returns (mode, source, set_cookie_or_none)."""
     q = (parse_qs(query).get("env") or [""])[0]
+    if q in ("dev", "development"):
+        q = "preview"
     host_mode = "preview" if ".preview." in (host or "") else None
     default = host_mode or (switch if switch in ("preview", "prod")
                             else "prod")
@@ -134,6 +138,8 @@ def resolve_env(query: str, cookie_header: str | None,
         part = part.strip()
         if part.startswith(ENV_COOKIE + "="):
             val = part.split("=", 1)[1]
+            if val in ("dev", "development"):
+                val = "preview"
             if val in ("preview", "prod"):
                 return val, "cookie", None
     return default, default_src, None
