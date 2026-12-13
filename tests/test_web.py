@@ -155,5 +155,31 @@ class TestLayoutGuards(unittest.TestCase):
         self.assertIn("(under development)", html)
 
 
+class TestShellRouting(unittest.TestCase):
+    """canonical in preview mode serves preview build's shell."""
+
+    def setUp(self):
+        server._SHELL_CACHE.clear()
+
+    def test_preview_mode_fetches_preview_shell(self):
+        body = server.shell_bytes(
+            "preview", fetch=lambda p: b"preview shell __RANSOM_SERVER_MODE__")
+        self.assertEqual(body, b"preview shell preview")
+
+    def test_prod_mode_local_shell_no_fetch(self):
+        def boom(p):
+            raise AssertionError("prod must not fetch preview shell")
+        body = server.shell_bytes("prod", fetch=boom)
+        self.assertIn(b"prod", body)
+        self.assertNotIn(b"__RANSOM_SERVER_MODE__", body)
+
+    def test_preview_fetch_failure_fail_open_local(self):
+        def boom(p):
+            raise OSError("preview instance down")
+        body = server.shell_bytes("preview", fetch=boom)
+        self.assertIn(b"preview", body)  # local shell, mode injected
+        self.assertIn(b"(under development)", body)
+
+
 if __name__ == "__main__":
     unittest.main()

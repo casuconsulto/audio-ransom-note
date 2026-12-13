@@ -111,6 +111,58 @@ def switch_mode(now: float | None = None, fetch=None) -> str:
     return mode
 
 
+PREVIEW_SHELL_URL = os.environ.get(
+    "RANSOM_PREVIEW_SHELL_URL", "http://127.0.0.1:8086")
+_SHELL_CACHE: dict = {}
+_SHELL_LOCK = threading.Lock()
+
+
+def preview_asset(path: str, now: float | None = None,
+                  fetch=None) -> bytes | None:
+    """preview instance's static asset, cached 30s, fail-open None.
+
+    canonical is served by the prod instance; when the switch (or
+    ?env=preview) puts it in preview mode the shell itself must be
+    the preview build, not prod's file with a preview label — that
+    gap shipped dec 13 2026 (oz caught canonical serving old shell
+    while headers said preview). preview instance serves itself
+    locally, never fetches (no loop)."""
+    if PORT == 8086 and fetch is None:
+        return None
+    now = time.time() if now is None else now
+    with _SHELL_LOCK:
+        hit = _SHELL_CACHE.get(path)
+        if hit and now - hit[0] < 30:
+            return hit[1]
+    try:
+        if fetch is None:
+            import urllib.request
+            req = urllib.request.Request(
+                PREVIEW_SHELL_URL + path,
+                headers={"Host": "ransom.preview.casuconsulto.click"})
+            with urllib.request.urlopen(req, timeout=3) as r:
+                body = r.read()
+        else:
+            body = fetch(path)
+        if not body:
+            return None
+    except Exception:
+        return None  # fail-open to local shell
+    with _SHELL_LOCK:
+        _SHELL_CACHE[path] = (now, body)
+    return body
+
+
+def shell_bytes(mode: str, fetch=None) -> bytes:
+    """shell html for resolved mode: preview build in preview mode."""
+    body = None
+    if mode == "preview":
+        body = preview_asset("/", fetch=fetch)
+    if body is None:
+        body = (WEB / "index.html").read_bytes()
+    return body.replace(b"__RANSOM_SERVER_MODE__", mode.encode())
+
+
 def resolve_env(query: str, cookie_header: str | None,
                 host: str | None,
                 switch: str | None = None) -> tuple[str, str, str | None]:
@@ -376,14 +428,16 @@ class Handler(BaseHTTPRequestHandler):
             # inject resolved mode so shell js api-base + pill follow
             # the budget switch without a second round trip
             mode = self._env()[0]
-            body = (WEB / "index.html").read_bytes().replace(
-                b"__RANSOM_SERVER_MODE__", mode.encode())
-            return self._send(200, body,
+            return self._send(200, shell_bytes(mode),
                               "text/html; charset=utf-8",
                               {"Cache-Control": "no-cache"})
         if path == "/og-image.png":
-            return self._send(200, (WEB / "og-image.png").read_bytes(),
-                              "image/png")
+            body = None
+            if self._env()[0] == "preview":
+                body = preview_asset("/og-image.png")
+            return self._send(
+                200, body or (WEB / "og-image.png").read_bytes(),
+                "image/png")
         if path == "/health":
             return self._json(200, {"ok": True, "service": "ransom"})
         if path == "/.deploy-token":
