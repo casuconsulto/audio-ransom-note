@@ -104,6 +104,126 @@ def tokenize_with_punct(text: str) -> list[tuple[str, str]]:
     return out
 
 
+class WordParamError(ValueError):
+    """bad per-word parameter notation; message names the token."""
+
+
+@dataclass
+class WordParams:
+    """per-word parameters from word[param=val:...] (docs/word-params.md)."""
+    gap: float | None = None      # seconds after this word
+    speed: float | None = None    # rate multiplier, >1 faster
+    hold: float | None = None     # stretch core to this many seconds
+    pitch: float | None = None    # semitone offset
+    gain: float | None = None     # db
+    artist: str | None = None     # pin to this artist
+
+
+@dataclass
+class ParsedToken:
+    token: str
+    punct: str = ""
+    params: WordParams | None = None
+
+
+_PARAM_RANGES = {"gap": (-0.5, 5.0), "speed": (0.5, 2.0),
+                 "hold": (0.05, 5.0), "pitch": (-12.0, 12.0),
+                 "gain": (-30.0, 30.0)}
+_PARAM_NAMES = tuple(sorted([*_PARAM_RANGES, "artist"]))
+
+
+def _parse_param_block(block: str, chunk: str) -> WordParams:
+    if not block.strip():
+        raise WordParamError(
+            f"word-params: empty param block in token {chunk!r}")
+    params = WordParams()
+    seen: set[str] = set()
+    for part in block.split(":"):
+        if "=" not in part:
+            raise WordParamError(
+                f"word-params: expected name=value, got {part!r} "
+                f"in token {chunk!r}")
+        name, _, value = part.partition("=")
+        name, value = name.strip(), value.strip()
+        if name not in _PARAM_NAMES:
+            raise WordParamError(
+                f"word-params: unknown param {name!r} in token "
+                f"{chunk!r} (known: {', '.join(_PARAM_NAMES)})")
+        if name in seen:
+            raise WordParamError(
+                f"word-params: duplicate param {name!r} in token {chunk!r}")
+        seen.add(name)
+        if name == "artist":
+            if not value:
+                raise WordParamError(
+                    f"word-params: artist needs a name in token {chunk!r}")
+            params.artist = value.replace("_", " ")
+            continue
+        try:
+            num = float(value)
+        except ValueError:
+            raise WordParamError(
+                f"word-params: {name}={value!r} is not a number "
+                f"in token {chunk!r}") from None
+        lo, hi = _PARAM_RANGES[name]
+        if not lo <= num <= hi:
+            raise WordParamError(
+                f"word-params: {name}={num} out of range "
+                f"[{lo}, {hi}] in token {chunk!r}")
+        setattr(params, name, num)
+    if params.speed is not None and params.hold is not None:
+        raise WordParamError(
+            f"word-params: speed and hold are mutually exclusive "
+            f"in token {chunk!r}")
+    return params
+
+
+def parse_input(text: str) -> list[ParsedToken]:
+    """tokenize say input incl. word[param=val:...] blocks.
+
+    plain text tokenizes exactly as tokenize_with_punct always has;
+    a param block attaches to the last token of its chunk (hyphen
+    halves split first). punctuation on either side of the block
+    counts. malformed notation raises WordParamError naming the
+    chunk — never silently ignored. see docs/word-params.md.
+    """
+    strength = {",": 1, ";": 2, ":": 2, "…": 3, ".": 4, "!": 4, "?": 4}
+    out: list[ParsedToken] = []
+    for chunk in (text or "").split():
+        params = None
+        bare = chunk
+        if "[" in chunk or "]" in chunk:
+            m = re.fullmatch(r"([^\[\]]*)\[([^\[\]]*)\]([^\[\]]*)", chunk)
+            if not m:
+                raise WordParamError(
+                    f"word-params: malformed param block in token "
+                    f"{chunk!r} (shape: word[param=value])")
+            pre, block, post = m.groups()
+            if post and not re.fullmatch(r"[,;:.!?…]+", post):
+                raise WordParamError(
+                    f"word-params: unexpected {post!r} after param "
+                    f"block in token {chunk!r}")
+            params = _parse_param_block(block, chunk)
+            bare = pre + post
+        tp = tokenize_with_punct(bare)
+        if not tp:
+            if params is not None:
+                raise WordParamError(
+                    f"word-params: param block with no word in "
+                    f"token {chunk!r}")
+            # standalone punctuation chunk: belongs to previous word
+            if out:
+                for ch in bare:
+                    if strength.get(ch, 0) > strength.get(out[-1].punct, 0):
+                        out[-1].punct = ch
+            continue
+        for i, (tok, punct) in enumerate(tp):
+            out.append(ParsedToken(
+                tok, punct,
+                params if i == len(tp) - 1 else None))
+    return out
+
+
 def _apostrophe_key(word: str) -> str:
     return word.replace("'", "")
 
@@ -127,6 +247,7 @@ class Choice:
     token: str
     candidate: Candidate | None  # None = skipped, not in corpus
     punct: str = ""  # punctuation after this token in the input
+    params: WordParams | None = None  # per-word params, if notated
 
 
 def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
@@ -176,17 +297,26 @@ def _duration_penalty(word: str, duration_s: float) -> float:
 
 def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
            seed: int = 0, artist_bias: str | None = None,
-           puncts: list[str] | None = None) -> list[Choice]:
-    """pick one instance per token; missing words come back as skips."""
+           puncts: list[str] | None = None,
+           params: list[WordParams | None] | None = None) -> list[Choice]:
+    """pick one instance per token; missing words come back as skips.
+
+    a per-word artist param pins that token: only that artist's
+    instances are candidates, and if they have none the word skips
+    (no silent fallback to another voice)."""
     rng = random.Random(seed)
     choices: list[Choice] = []
     prev: Candidate | None = None
     used: set[str] = set()
     for ti, tok in enumerate(tokens):
         punct = puncts[ti] if puncts and ti < len(puncts) else ""
+        wp = params[ti] if params and ti < len(params) else None
         cands = by_lemma.get(tok) or by_lemma.get(_apostrophe_key(tok))
+        if cands and wp is not None and wp.artist:
+            cands = [c for c in cands
+                     if c.artist.lower() == wp.artist.lower()]
         if not cands:
-            choices.append(Choice(tok, None, punct))
+            choices.append(Choice(tok, None, punct, wp))
             continue
         best: Candidate | None = None
         for c in cands:
@@ -207,7 +337,7 @@ def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
                     or (scored.score == best.score
                         and scored.word_id < best.word_id)):
                 best = scored
-        choices.append(Choice(tok, best, punct))
+        choices.append(Choice(tok, best, punct, wp))
         used.add(best.word_id)
         prev = best
     return choices
@@ -234,7 +364,13 @@ def build_edl(text: str, choices: list[Choice], gap_s: float = 0.0,
     events = []
     for i, ch in enumerate(said):
         wobble = rng.uniform(-pitch_vary, pitch_vary) if pitch_vary else 0.0
-        if timing == "model" and i > 0:
+        prev_gap = (said[i - 1].params.gap if i > 0
+                    and said[i - 1].params is not None else None)
+        if prev_gap is not None:
+            # explicit per-word gap after the previous word beats
+            # timing model, punctuation pause, and --gap offset
+            gap = prev_gap
+        elif timing == "model" and i > 0:
             prev = said[i - 1]
             gap = gap_s + predict_gap(
                 WordSide(prev.token, prev.candidate.duration_s,
@@ -250,10 +386,16 @@ def build_edl(text: str, choices: list[Choice], gap_s: float = 0.0,
                 speechiness=speechiness, rng=trng)
         else:
             gap = gap_s
+        wp = ch.params
         events.append(Event(
             source_kind="word", source_id=ch.candidate.word_id,
             gap_s=round(gap, 4), anchor="free",
-            pitch_semitones=round(pitch + wobble, 3),
+            pitch_semitones=round(
+                pitch + wobble + (wp.pitch if wp and wp.pitch else 0.0), 3),
+            stretch_ratio=(round(1.0 / wp.speed, 4)
+                           if wp and wp.speed else 1.0),
+            stretch_to_s=wp.hold if wp else None,
+            gain_db=wp.gain if wp and wp.gain else 0.0,
             note=f"say: {ch.token}"))
     return Edl(title=f"say: {text}", events=events,
                distribution_intent="private", engine=engine,
@@ -318,15 +460,20 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     text = " ".join(args.text)
-    tp = tokenize_with_punct(text)
-    tokens = [t for t, _ in tp]
+    try:
+        parsed = parse_input(text)
+    except WordParamError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    tokens = [p.token for p in parsed]
     if not tokens:
         print("nothing to say: no words in input", file=sys.stderr)
         return 2
     conn = dbmod.connect(args.db)
     choices = choose(tokens, load_candidates(conn), seed=args.seed,
                      artist_bias=args.artist,
-                     puncts=[p for _, p in tp])
+                     puncts=[p.punct for p in parsed],
+                     params=[p.params for p in parsed])
     print(report(choices))
     if not any(ch.candidate for ch in choices):
         print("corpus can't say any of that — nothing rendered")
