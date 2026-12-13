@@ -229,7 +229,7 @@ class Handler(BaseHTTPRequestHandler):
         return {}
 
     def do_OPTIONS(self):
-        extra = self._cors()
+        extra = {}  # _send adds the cors allow-origin itself
         extra.update({
             "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
             "Access-Control-Allow-Headers": "Content-Type",
