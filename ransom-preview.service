@@ -7,7 +7,7 @@ Type=simple
 User=tacitus
 WorkingDirectory=/srv/projects/ransom-preview
 Environment=RANSOM_ROOT=/srv/projects/ransom-preview
-Environment=RANSOM_PORT=8078
+Environment=RANSOM_PORT=8086
 EnvironmentFile=/srv/projects/ransom-preview/.env
 ExecStart=/usr/bin/python3 /srv/projects/ransom-preview/web/server.py
 Restart=on-failure
