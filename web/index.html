@@ -149,14 +149,22 @@
 <script src="https://themes.casuconsulto.click/selector.js" defer></script>
 <style>
 *{box-sizing:border-box}
+/* guard: nothing may widen the page past the viewport (oz dec 13:
+   horizontal overflow at full desktop width). real fixes below:
+   flex children min-width:0 + overflow-wrap on long unbreakable
+   strings (per-word params hint, coverage/corpus/word rows). */
+html,body{max-width:100%;overflow-x:clip}
 body{margin:0;background:var(--theme-background,#050505);color:var(--theme-text,#eceade);
- font-family:ui-monospace,monospace;padding:16px;max-width:640px;margin-inline:auto}
+ font-family:ui-monospace,monospace;padding:16px;width:min(640px,100%);margin-inline:auto}
+.card,details,#casuMount{min-width:0;max-width:100%}
+.small,#coveragePanel,#coverageLine,.word,.artist .songs{overflow-wrap:anywhere}
+img,audio{max-width:100%}
 h1{font-size:28px;margin:8px 0 2px;letter-spacing:.04em}
 .sub{color:var(--theme-muted,#a3a294);margin:0 0 16px;font-size:14px}
 .card{background:var(--theme-surface,#0b0b0a);border:2px solid var(--theme-border,#33332a);
  border-radius:var(--theme-radius-card,3px);padding:14px;margin:0 0 14px}
 label{display:block;font-size:13px;color:var(--theme-muted,#a3a294);margin:10px 0 4px}
-textarea,input,select{width:100%;min-height:48px;padding:12px;font:inherit;font-size:17px;
+textarea,input,select{width:100%;max-width:100%;min-width:0;min-height:48px;padding:12px;font:inherit;font-size:17px;
  background:var(--theme-surface-raised,#0e0e0c);color:var(--theme-text,#eceade);
  border:2px solid var(--theme-border-strong,#3d3d33);border-radius:2px}
 textarea{min-height:84px;resize:vertical}
@@ -165,16 +173,16 @@ button{min-height:52px;padding:12px 18px;font:inherit;font-size:17px;cursor:poin
  border:2px solid var(--theme-border-strong,#3d3d33);border-radius:2px;width:100%}
 button:disabled{opacity:.5}
 button.ghost{background:transparent;color:var(--theme-text,#eceade)}
-.row{display:flex;gap:10px}.row>*{flex:1}
+.row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-.chip{min-height:44px;width:auto;padding:8px 12px;font-size:14px;
+.chip{min-height:44px;width:auto;max-width:100%;padding:8px 12px;font-size:14px;
  background:var(--theme-surface-raised,#0e0e0c);color:var(--theme-text,#eceade)}
 audio{width:100%;margin:10px 0}
 .word{padding:6px 0;border-bottom:1px solid var(--theme-border,#33332a);font-size:14px}
 .word b{color:var(--theme-positive,#00ff66)}
 .word.skip{color:var(--theme-muted,#a3a294);text-decoration:line-through}
 .word{display:flex;align-items:center;gap:8px}
-.word .wtext{flex:1}
+.word .wtext{flex:1;min-width:0}
 .word .flagbtn{min-height:44px;min-width:44px;width:auto;padding:8px 10px;
  font-size:13px;background:transparent;color:var(--theme-muted,#a3a294)}
 .word.flagged{opacity:.55}

@@ -136,5 +136,24 @@ class TestSayCoverage(unittest.TestCase):
         self.assertIsInstance(stats["top_words"][0], list)
 
 
+class TestLayoutGuards(unittest.TestCase):
+    """oz dec 13: horizontal overflow at full desktop width."""
+
+    def test_no_horizontal_overflow_css(self):
+        html = (Path(__file__).parent.parent / "web" /
+                "index.html").read_text()
+        self.assertIn("overflow-x:clip", html)
+        self.assertIn("width:min(640px,100%)", html)
+        self.assertIn("overflow-wrap:anywhere", html)
+        self.assertIn(".row>*{flex:1;min-width:0}", html)
+        self.assertIn(".word .wtext{flex:1;min-width:0}", html)
+
+    def test_pill_fixed_bottom_right_under_development(self):
+        html = (Path(__file__).parent.parent / "web" /
+                "index.html").read_text()
+        self.assertIn("position:fixed;right:12px", html)
+        self.assertIn("(under development)", html)
+
+
 if __name__ == "__main__":
     unittest.main()
