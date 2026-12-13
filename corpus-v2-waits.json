@@ -1,0 +1,60 @@
+{
+  "corpus": "v2-waits-addendum",
+  "note": "tom waits rain dogs-era addendum (oz dec 12 2026, post-first-wave; approved dec 13 2026). picks: singapore (spoken-ish narrative, dense common words), clap hands (chant, repetitive, clear), downtown train (melodic, clearest diction of the four), tango till they're sore (piano ballad, clear). gravel voice — diction is the question. metadata only, no audio; all private_only (spec section 11). audio_url = local acquisition path outside git.",
+  "resolve_failed": [],
+  "track_count": 4,
+  "tracks": [
+    {
+      "album": "Rain Dogs",
+      "artist": "Tom Waits",
+      "audio_url": "file:///home/hatch/workspace/audio-ransom-note/work/v2/DfvASyLcKs4.mp3",
+      "cell": "rock",
+      "duration_ms": 165000,
+      "external_id": "yt:DfvASyLcKs4",
+      "first_ingest": false,
+      "found_title": "Tom Waits - \"Singapore\"",
+      "permalink_url": "https://www.youtube.com/watch?v=DfvASyLcKs4",
+      "rights_class": "private_only",
+      "title": "Singapore"
+    },
+    {
+      "album": "Rain Dogs",
+      "artist": "Tom Waits",
+      "audio_url": "file:///home/hatch/workspace/audio-ransom-note/work/v2/FpPk4pqzL2A.mp3",
+      "cell": "rock",
+      "duration_ms": 227000,
+      "external_id": "yt:FpPk4pqzL2A",
+      "first_ingest": false,
+      "found_title": "Tom Waits - \"Clap Hands\"",
+      "permalink_url": "https://www.youtube.com/watch?v=FpPk4pqzL2A",
+      "rights_class": "private_only",
+      "title": "Clap Hands"
+    },
+    {
+      "album": "Rain Dogs",
+      "artist": "Tom Waits",
+      "audio_url": "file:///home/hatch/workspace/audio-ransom-note/work/v2/qWDJIwqCXi4.mp3",
+      "cell": "rock",
+      "duration_ms": 230000,
+      "external_id": "yt:qWDJIwqCXi4",
+      "first_ingest": false,
+      "found_title": "Tom Waits - \"Downtown Train\"",
+      "permalink_url": "https://www.youtube.com/watch?v=qWDJIwqCXi4",
+      "rights_class": "private_only",
+      "title": "Downtown Train"
+    },
+    {
+      "album": "Rain Dogs",
+      "artist": "Tom Waits",
+      "audio_url": "file:///home/hatch/workspace/audio-ransom-note/work/v2/FSZxJpf1IHI.mp3",
+      "cell": "rock",
+      "duration_ms": 172000,
+      "external_id": "yt:FSZxJpf1IHI",
+      "first_ingest": false,
+      "found_title": "Tom Waits - \"Tango Till They're Sore\"",
+      "permalink_url": "https://www.youtube.com/watch?v=FSZxJpf1IHI",
+      "rights_class": "private_only",
+      "title": "Tango Till They're Sore"
+    }
+  ]
+}
