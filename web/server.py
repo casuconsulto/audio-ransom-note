@@ -277,7 +277,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path in ("/", "/index.html"):
             return self._send(200, (WEB / "index.html").read_bytes(),
-                              "text/html; charset=utf-8")
+                              "text/html; charset=utf-8",
+                              {"Cache-Control": "no-cache"})
         if path == "/og-image.png":
             return self._send(200, (WEB / "og-image.png").read_bytes(),
                               "image/png")
