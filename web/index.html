@@ -254,9 +254,10 @@ details summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 var $=function(id){return document.getElementById(id)};
 (function(){var q=new URLSearchParams(location.search).get('env');
  var c=(document.cookie.match(/(?:^|; )casu-env-ransom=(preview|prod)/)||[])[1];
- var mode=(q==='preview'||q==='prod')?q:(q==='clear'
-  ?(location.hostname.indexOf('.preview.')>-1?'preview':'prod')
-  :(c||(location.hostname.indexOf('.preview.')>-1?'preview':'prod')));
+ var srv='__RANSOM_SERVER_MODE__';
+ var dflt=(location.hostname.indexOf('.preview.')>-1)?'preview'
+  :((srv==='preview'||srv==='prod')?srv:'prod');
+ var mode=(q==='preview'||q==='prod')?q:(q==='clear'?dflt:(c||dflt));
  window.__ransomMode=mode;
  if(mode==='preview'){var p=$('previewPill');p.style.display='block';
   p.title='tap to clear env override';p.style.cursor='pointer';

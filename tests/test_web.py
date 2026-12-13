@@ -59,6 +59,39 @@ class TestEnvOverride(unittest.TestCase):
         self.assertEqual(mode, "prod")
         self.assertIn("Max-Age=0", cookie)
 
+    def test_switch_is_default_under_override(self):
+        # canonical follows budget switch; query/cookie still win
+        self.assertEqual(server.resolve_env(
+            "", None, "ransom.casuconsulto.click",
+            switch="preview")[:2], ("preview", "switch"))
+        self.assertEqual(server.resolve_env(
+            "env=prod", None, "ransom.casuconsulto.click",
+            switch="preview")[0], "prod")
+        self.assertEqual(server.resolve_env(
+            "", "casu-env-ransom=prod", "ransom.casuconsulto.click",
+            switch="preview")[0], "prod")
+        self.assertEqual(server.resolve_env(
+            "env=clear", "casu-env-ransom=prod",
+            "ransom.casuconsulto.click", switch="preview")[0], "preview")
+        # preview host beats switch=prod
+        self.assertEqual(server.resolve_env(
+            "", None, "ransom.preview.casuconsulto.click",
+            switch="prod")[0], "preview")
+
+    def test_switch_mode_fail_open_and_cache(self):
+        server._SWITCH_CACHE.update(mode="prod", at=0.0)
+        def boom():
+            raise OSError("budget down")
+        self.assertEqual(server.switch_mode(now=1000.0, fetch=boom),
+                         "prod")
+        server._SWITCH_CACHE.update(mode="prod", at=0.0)
+        self.assertEqual(server.switch_mode(
+            now=2000.0, fetch=lambda: {"mode": "preview"}), "preview")
+        # cached: fetch not consulted again within 30s
+        self.assertEqual(server.switch_mode(now=2010.0, fetch=boom),
+                         "preview")
+        server._SWITCH_CACHE.update(mode="prod", at=0.0)
+
     def test_preview_host_and_invalid_ignored(self):
         self.assertEqual(server.resolve_env(
             "", None, "ransom.preview.casuconsulto.click")[0], "preview")

@@ -79,33 +79,64 @@ def valid_session(token: str | None, now: float | None = None) -> bool:
 
 
 ENV_COOKIE = "casu-env-ransom"  # site-wide toggle contract (toggle.md)
+SWITCH_URL = os.environ.get(
+    "RANSOM_SWITCH_URL",
+    "https://api.casuconsulto.click/budget/switch/ransom/mode")
+_SWITCH_CACHE: dict = {"mode": "prod", "at": 0.0}
+_SWITCH_LOCK = threading.Lock()
+
+
+def switch_mode(now: float | None = None, fetch=None) -> str:
+    """budget switch mode for ransom, cached 30s, fail-open prod.
+    canonical serves preview when oz flips the switch (dec 13 2026);
+    a budget outage must never take the page down with it."""
+    now = time.time() if now is None else now
+    with _SWITCH_LOCK:
+        if now - _SWITCH_CACHE["at"] < 30:
+            return _SWITCH_CACHE["mode"]
+    mode = "prod"
+    try:
+        if fetch is None:
+            import urllib.request
+            with urllib.request.urlopen(SWITCH_URL, timeout=3) as r:
+                data = json.loads(r.read())
+        else:
+            data = fetch()
+        if data.get("mode") in ("preview", "prod"):
+            mode = data["mode"]
+    except Exception:
+        mode = "prod"  # fail-open
+    with _SWITCH_LOCK:
+        _SWITCH_CACHE.update(mode=mode, at=now)
+    return mode
 
 
 def resolve_env(query: str, cookie_header: str | None,
-                host: str | None) -> tuple[str, str, str | None]:
-    """prod/preview visitor override, same contract as switched
-    projects: ?env=preview|prod wins and sticks via cookie (30d,
-    SameSite=Lax, js-readable so the pill can show state),
-    ?env=clear drops the cookie, invalid values ignored.
-    precedence query > cookie > preview hostname > prod.
-    returns (mode, source, set_cookie_or_none). ransom is still one
-    service on both vhosts (second instance owed), so preview mode
-    currently labels + sticks rather than swapping backends."""
+                host: str | None,
+                switch: str | None = None) -> tuple[str, str, str | None]:
+    """prod/preview resolution, toggle contract: ?env=preview|prod
+    wins and sticks via cookie (30d, SameSite=Lax, js-readable),
+    ?env=clear drops the cookie back to the default. precedence
+    query > cookie > preview hostname > budget switch > prod.
+    returns (mode, source, set_cookie_or_none)."""
     q = (parse_qs(query).get("env") or [""])[0]
-    host_mode = "preview" if ".preview." in (host or "") else "prod"
+    host_mode = "preview" if ".preview." in (host or "") else None
+    default = host_mode or (switch if switch in ("preview", "prod")
+                            else "prod")
+    default_src = "host" if host_mode else "switch"
     if q in ("preview", "prod"):
         cookie = (f"{ENV_COOKIE}={q}; Path=/; Max-Age={SESSION_TTL}; "
                   "SameSite=Lax")
         return q, "query", cookie
     if q == "clear":
-        return host_mode, "query", f"{ENV_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax"
+        return default, "query", f"{ENV_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax"
     for part in (cookie_header or "").split(";"):
         part = part.strip()
         if part.startswith(ENV_COOKIE + "="):
             val = part.split("=", 1)[1]
             if val in ("preview", "prod"):
                 return val, "cookie", None
-    return host_mode, ("host" if host_mode == "preview" else "switch"), None
+    return default, default_src, None
 
 
 def passcode_ok(passcode: str) -> bool:
@@ -273,7 +304,8 @@ class Handler(BaseHTTPRequestHandler):
         # (caught live dec 13: canonical answered preview/host).
         return resolve_env(urlparse(self.path).query,
                            self.headers.get("Cookie"),
-                           self.headers.get("Host"))
+                           self.headers.get("Host"),
+                           switch=switch_mode())
 
     def _cors(self) -> dict:
         """the canonical page is a shell; content comes from
@@ -335,7 +367,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path in ("/", "/index.html"):
-            return self._send(200, (WEB / "index.html").read_bytes(),
+            # inject resolved mode so shell js api-base + pill follow
+            # the budget switch without a second round trip
+            mode = self._env()[0]
+            body = (WEB / "index.html").read_bytes().replace(
+                b"__RANSOM_SERVER_MODE__", mode.encode())
+            return self._send(200, body,
                               "text/html; charset=utf-8",
                               {"Cache-Control": "no-cache"})
         if path == "/og-image.png":
