@@ -34,9 +34,14 @@ the deploy sync set because it lives inside ransom_note/. with no
 weights file present, predict_gap falls back to a hand-set heuristic
 with the same shape — a fresh clone still talks, just dumber.
 
-spoken-word calibration (Alan Watts / Jello Biafra) is not in the
-corpus yet as of dec 12, 2026; when it lands, retrain and the
-speechiness default can be fit instead of asserted. docs:
+spoken-word calibration check (dec 13, 2026, Alan Watts / Jello
+Biafra ingested): whisper boundaries are contiguous for real speech
+too — 95% of spoken in-phrase gaps are exactly 0 — so fitting the
+speechiness transform to them would just re-learn "gap = 0", the
+trap v0 exists to avoid. phrase-final spoken gaps (median ~0.54s)
+are biased upward by the segmenter, which splits phrases on long
+pauses. so speechiness stays asserted, now with evidence; train()
+reports the spoken stats so the check re-runs every retrain. docs:
 docs/timing-model.md.
 """
 from __future__ import annotations
@@ -59,6 +64,10 @@ WEIGHTS_PATH = Path(__file__).resolve().parent / "timing_weights.json"
 GAP_MIN_S = -0.080   # joins may overlap a little; boundary crossfade eats it
 GAP_MAX_S = 0.600
 LABEL_MAX_S = 0.8
+
+# artists whose corpus material is speech, not song — used only for
+# the calibration stats in train(), never as a model feature
+SPOKEN_ARTISTS = frozenset({"Alan Watts", "Jello Biafra"})
 
 FUNCTION_WORDS = frozenset(
     "the a an and or but if of to in on at for with by from as is are "
@@ -249,6 +258,20 @@ def train(db_path: Path, out_path: Path = WEIGHTS_PATH) -> dict:
         "label_p90_s": round(float(np.percentile(labels, 90)), 4),
         "label_mean_s": round(float(labels.mean()), 4),
     }
+    # spoken-word calibration evidence (see module docstring): if
+    # spoken in-phrase gaps ever stop being ~all zero (better word
+    # boundaries), fitting speechiness becomes possible — until
+    # then these numbers are why it stays asserted.
+    spoken = [p for p in pairs if p["prev"].artist in SPOKEN_ARTISTS]
+    sp_in = np.array([p["label_s"] for p in spoken
+                      if not p["phrase_final"]])
+    sp_fin = np.array([p["label_s"] for p in spoken
+                       if p["phrase_final"]])
+    stats["spoken_pairs"] = len(spoken)
+    stats["spoken_in_phrase_zero_frac"] = (
+        round(float((sp_in == 0).mean()), 4) if len(sp_in) else None)
+    stats["spoken_phrase_final_median_s"] = (
+        round(float(np.median(sp_fin)), 4) if len(sp_fin) else None)
     # holdout by song: deterministic hash split, ~20% of songs
     def held(song_id: str) -> bool:
         return int(hashlib.sha256(song_id.encode()).hexdigest()[:8], 16) % 5 == 0

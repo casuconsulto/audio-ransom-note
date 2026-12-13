@@ -127,6 +127,11 @@ class TrainSmokeTest(unittest.TestCase):
             self.assertGreater(stats["pairs"], 50)
             self.assertTrue((root / "w.json").exists())
             self.assertIn("holdout_mae_s", stats)
+            # spoken calibration evidence rides every train; the
+            # synthetic corpus has no spoken artists
+            self.assertEqual(stats["spoken_pairs"], 0)
+            self.assertIsNone(stats["spoken_in_phrase_zero_frac"])
+            self.assertIsNone(stats["spoken_phrase_final_median_s"])
 
 
 if __name__ == "__main__":
