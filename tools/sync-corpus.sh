@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# sync-corpus.sh — push the growing corpus to the ransom web backend.
+#
+# oz, dec 12 2026: upload/update data into ransom as ingest goes
+# along, not only at the end of a wave. blobs are content-addressed
+# so rsync is incremental; the db is snapshotted with sqlite's
+# online backup first because ingest may be writing ransom.db
+# (wal) while we sync — never rsync the live db file directly.
+# order matters: blobs first, then db, so the web service never
+# sees rows pointing at blobs that have not arrived yet.
+# box edl history is disposable cache; vm db is canonical
+# (docs/web.md).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+SSH="ssh -i /home/hatch/.ssh/id_ed25519 -o IdentitiesOnly=yes -o ProxyCommand=none -p 22"
+DEST="tacitus@cloud.casuconsulto.click:/srv/projects/ransom"
+
+rsync -az -e "$SSH" blobs/ "$DEST/blobs/"
+
+snap="$(mktemp /tmp/ransom-db-snap.XXXXXX.db)"
+trap 'rm -f "$snap"' EXIT
+python3 - "$snap" <<'PY'
+import sqlite3, sys
+src = sqlite3.connect("file:ransom.db?mode=ro", uri=True)
+dst = sqlite3.connect(sys.argv[1])
+src.backup(dst)
+dst.close(); src.close()
+PY
+rsync -az -e "$SSH" "$snap" "$DEST/ransom.db"
+
+curl -fsS --max-time 15 https://ransom.casuconsulto.click/health >/dev/null
+echo "sync ok $(date -Is)"
