@@ -57,6 +57,13 @@ class TestEnvOverride(unittest.TestCase):
             self.assertIn("casu-env-ransom=preview", cookie)
         html = (ROOT / "web" / "index.html").read_text()
         self.assertIn('id="previewPill">(under development)<', html)
+        # oz dec 13 2026: pill fixed bottom-right, out of flow,
+        # always visible regardless of scroll, no added scroll height
+        pill = html[html.find(".pill{"):]
+        pill = pill[:pill.find("}")]
+        self.assertIn("position:fixed", pill)
+        self.assertIn("right:12px", pill)
+        self.assertIn("bottom:calc(12px + env(safe-area-inset-bottom))", pill)
 
     def test_cookie_wins_over_host(self):
         mode, source, cookie = server.resolve_env(
