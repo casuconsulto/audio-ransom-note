@@ -27,7 +27,13 @@ dst = sqlite3.connect(sys.argv[1])
 src.backup(dst)
 dst.close(); src.close()
 PY
-rsync -az -e "$SSH" "$snap" "$DEST/ransom.db"
+# atomic swap: rsync to a temp name, then mv over ransom.db and
+# drop stale -wal/-shm from the previous db copy. replacing the
+# db file while its old wal remains = "database disk image is
+# malformed" (bit us dec 12 20:24 cst, first incremental sync).
+rsync -az -e "$SSH" "$snap" "$DEST/ransom.db.new"
+$SSH tacitus@cloud.casuconsulto.click \
+  'cd /srv/projects/ransom && mv ransom.db.new ransom.db && rm -f ransom.db-wal ransom.db-shm' 
 
 curl -fsS --max-time 15 https://ransom.casuconsulto.click/health >/dev/null
 echo "sync ok $(date -Is)"
