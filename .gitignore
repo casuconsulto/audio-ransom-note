@@ -27,3 +27,7 @@ work/
 
 logs/
 *.db-shm
+
+# timing model weights: derived from private_only corpus, retrain via
+# python3 -m ransom_note.timing train (docs/timing-model.md)
+ransom_note/timing_weights.json
