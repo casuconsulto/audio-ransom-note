@@ -178,6 +178,12 @@ audio{width:100%;margin:10px 0}
  background:#ff2e88;color:#fff;padding:6px 14px;border-radius:999px;font-size:13px;z-index:9}
 details summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 .small{font-size:13px;color:var(--theme-muted,#a3a294)}
+.artist{padding:2px 0}
+.artist>button{background:none;border:0;color:inherit;font:inherit;
+ cursor:pointer;padding:10px 0;min-height:44px;text-align:left;width:100%}
+.artist .songs{display:none;margin:0 0 8px 16px;color:var(--theme-muted,#a3a294)}
+.artist.open .songs{display:block}
+@media (hover:hover){.artist:hover .songs{display:block}}
 </style>
 </head>
 <body>
@@ -221,6 +227,9 @@ details summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
   <details><summary>what can it say? (coverage)</summary>
    <div id="coveragePanel" class="small">loading…</div>
   </details>
+  <details><summary id="corpusSummary">the corpus</summary>
+   <div id="corpusPanel" class="small">loading…</div>
+  </details>
  </div>
 
  <div class="card">
@@ -262,7 +271,7 @@ EXAMPLES.forEach(function(s){
 });
 function showApp(authed){
  $('gate').hidden=authed;$('app').hidden=!authed;
- if(authed){loadCoverage();mountThemes();}
+ if(authed){loadCoverage();loadCorpus();mountThemes();}
 }
 function mountThemes(){
  if(window.CasuThemes&&!mountThemes.done){
@@ -314,6 +323,21 @@ function loadCoverage(){
    'top: '+d.top_words.slice(0,15).map(function(t){return t[0]+'('+t[1]+')'}).join(' ')+'<br>'+
    '<details><summary>missing core words ('+cp.missing.length+')</summary>'+
    cp.missing.join(', ')+'</details>';
+ });
+}
+function esc(s){return s.replace(/[&<>"]/g,function(c){
+ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function loadCorpus(){
+ api('/api/corpus').then(function(r){return r.json()}).then(function(d){
+  $('corpusSummary').textContent='the corpus ('+d.song_count+' songs)';
+  $('corpusPanel').innerHTML=d.artists.map(function(a){
+   return '<div class="artist"><button type="button">'+esc(a.name)+
+    ' ('+a.songs.length+')</button><div class="songs">'+
+    a.songs.map(esc).join('<br>')+'</div></div>';
+  }).join('');
+  Array.prototype.forEach.call(
+   document.querySelectorAll('.artist>button'),function(b){
+    b.onclick=function(){b.parentNode.classList.toggle('open')}});
  });
 }
 </script>

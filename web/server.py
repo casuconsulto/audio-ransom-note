@@ -199,6 +199,30 @@ def coverage_payload() -> dict:
     return stats
 
 
+def corpus_payload() -> dict:
+    """artists with their ingested songs (segment stage reached)."""
+    import sqlite3
+    conn = sqlite3.connect(ROOT / "ransom.db")
+    try:
+        rows = conn.execute(
+            "select a.name, s.title from song s"
+            " join artist a on a.id = s.artist_id"
+            " where exists (select 1 from ingest_stage i"
+            "  where i.song_external_id = s.external_id"
+            "  and i.stage in ('segment', 'done'))"
+            " order by lower(a.name), lower(s.title)").fetchall()
+    finally:
+        conn.close()
+    artists: dict[str, list[str]] = {}
+    for name, title in rows:
+        songs = artists.setdefault(name, [])
+        if title not in songs:
+            songs.append(title)
+    return {"artists": [{"name": n, "songs": s}
+                         for n, s in artists.items()],
+            "song_count": sum(len(s) for s in artists.values())}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ransom/1"
     protocol_version = "HTTP/1.1"
@@ -295,6 +319,10 @@ class Handler(BaseHTTPRequestHandler):
             if not self._authed():
                 return self._json(401, {"error": "passcode required"})
             return self._json(200, coverage_payload())
+        if path == "/api/corpus":
+            if not self._authed():
+                return self._json(401, {"error": "passcode required"})
+            return self._json(200, corpus_payload())
         m = re.fullmatch(r"/renders/([0-9a-f]{16})\.wav", path)
         if m:
             if not self._authed():
