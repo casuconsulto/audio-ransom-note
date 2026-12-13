@@ -34,19 +34,33 @@ def main():
             skipped += 1
             print(f"skip present {t['artist']} - {t['title']}", flush=True)
             continue
+        # explicit section (watts full-lecture continuation, dec 13
+        # 2026): --download-sections streams through ffmpeg at
+        # throttled speed and timed out at 900s on a 44min remainder,
+        # so download full audio fast and trim locally instead
+        section = t.get("acquire_section")
+        raw = dest.with_suffix(".full.mp3") if section else dest
         cmd = [YTDLP, "--no-playlist", "--no-warnings", "-x", "--audio-format", "mp3",
-               "--audio-quality", "192K", "-o", str(dest.with_suffix(".%(ext)s"))]
-        if t.get("acquire_section"):
-            # explicit section (e.g. watts full-lecture continuation
-            # "*480-end", dec 13 2026) overrides the excerpt rule
-            cmd += ["--download-sections", t["acquire_section"],
-                    "--force-keyframes-at-cuts"]
-        elif (t.get("duration_ms") or 0) > 600_000:
+               "--audio-quality", "192K", "-o", str(raw.with_suffix(".%(ext)s"))]
+        if not section and (t.get("duration_ms") or 0) > 600_000:
             # long spoken-word sources: first 8 minutes is plenty of
             # vocabulary and keeps ingest tractable (manifest docs)
             cmd += ["--download-sections", "*0-480", "--force-keyframes-at-cuts"]
         cmd.append(t["permalink_url"])
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        except subprocess.TimeoutExpired:
+            r = subprocess.CompletedProcess(cmd, 1, "", "acquire timeout 900s")
+        if r.returncode == 0 and section and raw.exists():
+            start, _, end = section.lstrip("*").partition("-")
+            trim = subprocess.run(
+                ["ffmpeg", "-y", "-v", "error", "-ss", start, "-to", end,
+                 "-i", str(raw), "-c", "copy", str(dest)],
+                capture_output=True, text=True, timeout=300)
+            if trim.returncode != 0:
+                r = subprocess.CompletedProcess(cmd, 1, "", trim.stderr[-400:])
+            else:
+                raw.unlink()
         if r.returncode == 0 and dest.exists():
             done += 1
             print(f"ok {t['artist']} - {t['title']} ({dest.stat().st_size} bytes)", flush=True)
