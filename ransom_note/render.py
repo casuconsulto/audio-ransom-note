@@ -17,7 +17,7 @@ free), or quantized to the beat grid (anchor beat); sequential events
 around the core and are crossfaded, not counted in placement.
 
 boundary_extend (say mode, oz dec 12 2026): word slices decode past
-their stored handles (tail cap 120ms, onset cap 40ms) and cut where
+their stored handles (tail cap 180ms, onset cap 40ms) and cut where
 the tail energy decays to -40db (or at the trough before the next
 source word's attack — whisper boundaries are contiguous, median
 neighbor gap 0s, so neighbor cores can't bound extension)
@@ -25,6 +25,11 @@ below the core peak window, instead of the first energy minimum in a
 ~14ms handle — words were audibly cut off early. sequential joins at
 gap <= 0 get an equal-power crossfade over the overlap. placement and
 core timing are unchanged; only tails/onsets and joins soften.
+dec 13 2026 (oz, truncated "bitch"): tail cap 120->180ms (a final
+affricate's closure+frication can run past 120ms), dsp.tail_cut_s
+gained an affricate guard, and the post edge fade in extend mode is
+capped at 5ms — the old 25ms fade was eating the very consonant
+the extension had just recovered.
 """
 from __future__ import annotations
 
@@ -73,7 +78,7 @@ def render(edl: Edl, blob_dir: Path) -> tuple[np.ndarray, dict]:
         core_dur = core_end - core_start
         # boundary extension (say mode): word handles average ~14ms,
         # too tight for a sung tail — decode past them (tail cap
-        # 120ms, onset cap 40ms), bounded by neighbor cores, and cut
+        # 180ms, onset cap 40ms), bounded by neighbor cores, and cut
         # where the energy actually decays instead of at the first
         # energy minimum inside the handle.
         extend = edl.boundary_extend and e.source_kind == "word"
@@ -85,7 +90,7 @@ def render(edl: Edl, blob_dir: Path) -> tuple[np.ndarray, dict]:
             # at the trough before the next word's attack instead;
             # onset incursion past prev_end is kept small (25ms)
             # and crossfaded in.
-            post_cap = 0.120
+            post_cap = 0.180
             prev_end = r.get("prev_end_s")
             gap_before = 0.040 if prev_end is None else max(
                 0.0, core_start - float(prev_end))
@@ -129,7 +134,12 @@ def render(edl: Edl, blob_dir: Path) -> tuple[np.ndarray, dict]:
         if edl.loudness_match and host_ref_db is not None:
             applied_gain += (host_ref_db + edl.intruder_offset_db) - dsp.rms_db(seg)
         seg = seg * dsp.db_to_lin(applied_gain)
-        seg = dsp.apply_edge_fades(seg, sr, e.crossfade_pre_ms, e.crossfade_post_ms)
+        # extend mode: tail already cut at decay (or crossfaded at the
+        # join); a long post fade here re-clips final consonants
+        # (dec 13 2026). cap it at 5ms, just de-clicking.
+        post_fade_ms = (min(e.crossfade_post_ms, 5.0) if extend
+                        else e.crossfade_post_ms)
+        seg = dsp.apply_edge_fades(seg, sr, e.crossfade_pre_ms, post_fade_ms)
         # placement
         if e.at_s is not None:
             at = e.at_s
@@ -179,7 +189,7 @@ def render(edl: Edl, blob_dir: Path) -> tuple[np.ndarray, dict]:
             prev_start = int((prev_p["at_s"] - prev_p["_core_offset_s"]) * sr)
             next_start = int((next_p["at_s"] - next_p["_core_offset_s"]) * sr)
             overlap = (prev_start + len(prev_p["_audio"])) - next_start
-            overlap = min(overlap, int(0.120 * sr))
+            overlap = min(overlap, int(0.180 * sr))
             if overlap >= 2:
                 (prev_p["_audio"], next_p["_audio"]) = \
                     dsp.apply_overlap_crossfade(

@@ -290,12 +290,29 @@ def _window_rms_db(x: np.ndarray, sr: int, win_ms: float = 5.0) -> np.ndarray:
 
 
 def tail_cut_s(x: np.ndarray, sr: int, core_end_s: float, max_end_s: float,
-               floor_db: float = -40.0, win_ms: float = 5.0) -> float:
+               floor_db: float = -40.0, win_ms: float = 5.0,
+               min_tail_s: float = 0.050) -> float:
     """where a word tail has decayed: first point at/after core_end_s
     where window rms stays below (core peak window rms + floor_db) for
-    two consecutive windows. never before core_end_s, never past
+    three consecutive windows. never before core_end_s, never past
     max_end_s (the cap / next-word bound the caller computed). a tail
-    that never decays (hard cut, next word legato) lands on the cap."""
+    that never decays (hard cut, next word legato) lands on the cap.
+
+    affricate guard (oz dec 13 2026, truncated "bitch" -> "BI"):
+    whisper often ends a word inside the closure of its final
+    affricate/fricative (/tʃ/ in bitch, /s/, /f/...). what follows
+    the core is then a near-silent closure dip, then the frication
+    burst — which the old logic read as (a) decayed below floor, or
+    (b) a trough + next-word attack, and cut before the burst, i.e.
+    before the consonant that makes the word. so: no cut at all in
+    the first min_tail_s (50ms) past the core — a closure dip that
+    early is given the chance to burst — and the trough/next-word
+    cut additionally requires the rise to be sustained and loud
+    (two windows > trough+12db and within 10db of the core peak),
+    not a lone frication window. cost: up to 50ms of silence/next
+    onset can ride along on genuinely finished words; the join
+    crossfade and edge fades absorb it, and a clipped consonant is
+    worse than a soft join."""
     if max_end_s <= core_end_s:
         return core_end_s
     levels = _window_rms_db(x, sr, win_ms)
@@ -306,20 +323,35 @@ def tail_cut_s(x: np.ndarray, sr: int, core_end_s: float, max_end_s: float,
         return core_end_s
     threshold = ref + floor_db
     start = int(core_end_s / win_s)
+    earliest = start + int(min_tail_s / win_s)
     local_min, local_min_i = float("inf"), start
-    for i in range(start, len(levels) - 1):
+    for i in range(start, len(levels) - 2):
+        if i == earliest:
+            # trough tracking starts after the affricate guard window:
+            # an early closure dip must not become the trough a later
+            # rise gets cut back to.
+            local_min, local_min_i = float("inf"), i
         if levels[i] < local_min:
             local_min, local_min_i = float(levels[i]), i
-        if levels[i] < threshold and levels[i + 1] < threshold:
+        if i < earliest:
+            continue
+        if (levels[i] < threshold and levels[i + 1] < threshold
+                and levels[i + 2] < threshold):
             return min(max_end_s, max(core_end_s, (i + 1) * win_s))
         # next-word attack: energy fell well below the core then
-        # rises hard again — that rise is the following word in the
-        # source, not this tail. cut at the trough before it.
+        # rises hard and stays up — that rise is the following word
+        # in the source, not this tail. cut at the trough before it.
         # (whisper word boundaries are usually contiguous — median
         # neighbor gap in corpus v1+v2 is 0s — so bounding extension
         # at next_start would make it a no-op for ~87% of words;
-        # trough detection is the bound that actually works.)
-        if local_min < ref - 12 and levels[i] > local_min + 10:
+        # trough detection is the bound that actually works. the
+        # sustained+loud requirement is the affricate guard above:
+        # a /tʃ/ burst after its closure dip must not trigger this.)
+        if (local_min_i >= earliest
+                and local_min < ref - 12
+                and levels[i] > local_min + 12
+                and levels[i + 1] > local_min + 12
+                and levels[i] > ref - 10):
             return min(max_end_s, max(core_end_s, (local_min_i + 1) * win_s))
     return max_end_s
 

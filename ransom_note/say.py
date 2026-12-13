@@ -13,6 +13,9 @@ vocabulary gets learned by driving it. see coverage.py for the full
 "what can this corpus say" report.
 
 instance ranking (best first, all deterministic given --seed):
+  quality floor first (oz dec 13 2026): if any instance has
+  confidence >= 0.45 and a plausible duration for the word, instances
+  below that floor are excluded outright; if none clear it, all stay.
   score = confidence
         - duration-sanity penalty (core wildly longer/shorter than the
           word's length suggests — whisper boundaries lie sometimes,
@@ -291,17 +294,56 @@ def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
     return by_lemma
 
 
+def _expected_duration(word: str) -> float:
+    """plausible spoken core ~0.10s + 0.055s/letter (rap runs fast)."""
+    return 0.10 + 0.055 * len(_apostrophe_key(word))
+
+
 def _duration_penalty(word: str, duration_s: float) -> float:
     """0 for a plausible spoken duration, growing as it gets absurd.
 
-    expected core ~0.10s + 0.055s/letter (rapped words run fast).
-    penalty is log-ratio based so a 5.7s "the" is buried (~1.2) while
-    a held "yeaaah" at 2x expected only loses ~0.28.
+    log-ratio based so a 5.7s "the" is buried (~1.2) while a held
+    "yeaaah" at 2x expected only loses ~0.28. asymmetric (oz dec 13
+    2026, truncated "bitch" report): too SHORT is the dangerous side —
+    a core far under expected is usually whisper ending the word
+    before its final consonant, so it sounds cut off ("BI"); too
+    long is mostly dead air. short side penalized ~2x harder, but
+    only outside a dead zone [0.65x, 1.6x] expected: inside it,
+    duration says nothing about quality and must not reshuffle
+    otherwise-good instances (first version of this penalty promoted
+    a mislabeled 0.38s instance over clear 0.30s ones).
     """
-    expected = 0.10 + 0.055 * len(_apostrophe_key(word))
+    expected = _expected_duration(word)
     if duration_s <= 0:
         return 2.0
-    return 0.4 * abs(math.log(duration_s / expected))
+    ratio = duration_s / expected
+    if ratio < 0.65:
+        return 0.85 * abs(math.log(ratio / 0.65))
+    if ratio > 1.6:
+        return 0.4 * math.log(ratio / 1.6)
+    return 0.0
+
+
+# quality floor (oz dec 13 2026): when at least one instance clears
+# it, instances below it are not candidates at all — variety/reuse
+# penalties and artist bias must not be able to drag selection down
+# into short/low-confidence slices that truncate or mislabel. when
+# NOTHING clears it, the full pool stays (coverage never collapses:
+# a bad instance still beats a silent skip, per the ransom aesthetic).
+QUALITY_MIN_CONFIDENCE = 0.45
+QUALITY_MIN_DURATION_FRAC = 0.40   # of expected duration
+QUALITY_MIN_DURATION_S = 0.10
+QUALITY_MAX_DURATION_FRAC = 4.0
+QUALITY_MAX_DURATION_S = 1.2
+
+
+def _clears_quality_floor(word: str, c: Candidate) -> bool:
+    expected = _expected_duration(word)
+    return (c.confidence >= QUALITY_MIN_CONFIDENCE
+            and c.duration_s >= max(QUALITY_MIN_DURATION_S,
+                                    QUALITY_MIN_DURATION_FRAC * expected)
+            and c.duration_s <= max(QUALITY_MAX_DURATION_S,
+                                    QUALITY_MAX_DURATION_FRAC * expected))
 
 
 def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
@@ -341,6 +383,9 @@ def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
         all_wrong = not unflagged
         if unflagged:
             cands = unflagged
+        floored = [c for c in cands if _clears_quality_floor(tok, c)]
+        if floored:
+            cands = floored
         best: Candidate | None = None
         for c in cands:
             score = c.confidence - _duration_penalty(tok, c.duration_s)

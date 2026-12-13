@@ -6,7 +6,8 @@ from pathlib import Path
 
 from ransom_note import db as dbmod
 from ransom_note.coverage import coverage_stats
-from ransom_note.say import build_edl, choose, load_candidates, tokenize
+from ransom_note.say import (Candidate, build_edl, choose,
+                             load_candidates, tokenize)
 
 
 def make_vocab_db(root: Path):
@@ -89,6 +90,32 @@ class ChooseTest(unittest.TestCase):
         choices = choose(["the", "money"], self.by_lemma,
                          artist_bias="Alpha")
         self.assertEqual(choices[1].candidate.artist, "Alpha")
+
+    def test_quality_floor_excludes_short_low_conf(self):
+        # oz dec 13 2026: repeated word + artist bias must not drag
+        # selection into short/low-confidence truncated instances
+        # while a sane instance exists.
+        def cand(wid, artist, conf, dur):
+            return Candidate(word_id=wid, lemma="bitch", artist=artist,
+                             song="S", song_id=f"s-{artist}",
+                             confidence=conf, duration_s=dur)
+        pool = {"bitch": [cand("good", "Alpha", 0.95, 0.34),
+                          cand("short", "Beta", 0.57, 0.14),
+                          cand("lowconf", "Beta", 0.30, 0.30)]}
+        for seed in range(6):
+            choices = choose(["bitch"] * 6, pool, seed=seed,
+                             artist_bias="Beta")
+            self.assertTrue(all(c.candidate.word_id == "good"
+                                for c in choices), seed)
+
+    def test_quality_floor_fallback_keeps_coverage(self):
+        # nothing clears the floor: word still says (bad > silent)
+        pool = {"bitch": [Candidate(word_id="only", lemma="bitch",
+                                    artist="Beta", song="S",
+                                    song_id="s-beta", confidence=0.30,
+                                    duration_s=0.14)]}
+        [choice] = choose(["bitch"], pool)
+        self.assertEqual(choice.candidate.word_id, "only")
 
     def test_determinism_same_seed_same_edl(self):
         tokens = ["the", "money", "love", "money"]

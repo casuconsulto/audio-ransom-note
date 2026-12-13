@@ -38,10 +38,30 @@ class TestTailCut(unittest.TestCase):
         cut = dsp.tail_cut_s(x, SR, 0.3, 0.42)
         self.assertAlmostEqual(cut, 0.42, places=6)
 
-    def test_silent_tail_no_extension(self):
+    def test_silent_tail_min_extension_only(self):
+        # dec 13 2026 affricate guard: no cut in the first 50ms past
+        # the core (a final-consonant closure dip must get its chance
+        # to burst), so even a silent tail extends ~50ms, then cuts.
         x = np.concatenate([tone(0.3), np.zeros((SR // 2, 2), np.float32)])
-        cut = dsp.tail_cut_s(x, SR, 0.3, 0.42)
-        self.assertLessEqual(cut, 0.315)
+        cut = dsp.tail_cut_s(x, SR, 0.3, 0.48)
+        self.assertGreaterEqual(cut, 0.345)
+        self.assertLessEqual(cut, 0.37)
+
+    def test_affricate_closure_then_burst_not_cut(self):
+        # oz dec 13 2026 "BI" bug: core ends inside /tʃ/ closure —
+        # 40ms near-silence, then a frication burst decaying over
+        # 80ms. old logic cut in the dip (floor or trough); the cut
+        # must land after the burst, not before it.
+        rng = np.random.default_rng(7)
+        closure = np.zeros((int(0.04 * SR), 2), np.float32)
+        t = np.arange(int(0.08 * SR)) / SR
+        burst = (0.25 * rng.standard_normal((len(t), 2))
+                 * np.exp(-t / 0.02)[:, None]).astype(np.float32)
+        x = np.concatenate([tone(0.3), closure, burst,
+                            np.zeros((SR // 2, 2), np.float32)])
+        cut = dsp.tail_cut_s(x, SR, 0.3, 0.48)
+        self.assertGreater(cut, 0.38)   # past closure+burst onset
+        self.assertLess(cut, 0.48)
 
     def test_next_word_attack_cuts_at_trough(self):
         # core, decaying tail, then a loud next word at +90ms:
@@ -113,7 +133,7 @@ class TestRenderBoundary(unittest.TestCase):
     def test_extend_caps_and_reports(self):
         mix, rep = self._render(True)
         ev = rep["events"][0]
-        self.assertAlmostEqual(ev["tail_extend_ms"], 120.0, delta=1)
+        self.assertAlmostEqual(ev["tail_extend_ms"], 180.0, delta=1)
         self.assertGreater(ev["cut_post_s"], 1.55)  # past old handle
         # core placement unchanged: second word at first core end
         self.assertAlmostEqual(rep["events"][1]["at_s"], 0.5, places=3)
