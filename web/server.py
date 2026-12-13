@@ -17,6 +17,10 @@ env:
   RANSOM_ROOT           project root holding ransom.db/blobs/renders/web
                         (default: parent of this file's directory)
   RANSOM_PASSCODE_HASH  sha256 hex of the passcode (required for auth)
+  RANSOM_GUEST_PASSCODE_HASH
+                        sha256 hex of a second, separately revocable
+                        guest passcode (optional; oz dec 13 2026, one
+                        he can give his child without sharing his own)
   RANSOM_PORT           listen port (default 8077, localhost via caddy)
 """
 from __future__ import annotations
@@ -37,6 +41,8 @@ ROOT = Path(os.environ.get(
 WEB = ROOT / "web"
 PORT = int(os.environ.get("RANSOM_PORT", "8077"))
 PASSCODE_HASH = os.environ.get("RANSOM_PASSCODE_HASH", "").strip().lower()
+GUEST_PASSCODE_HASH = os.environ.get(
+    "RANSOM_GUEST_PASSCODE_HASH", "").strip().lower()
 SESSION_TTL = 30 * 24 * 3600
 _RENDER_LOCK = threading.Lock()  # 1gb box: one render at a time
 _LOGIN_FAILS: dict[str, list[float]] = {}
@@ -71,10 +77,17 @@ def valid_session(token: str | None, now: float | None = None) -> bool:
 
 
 def passcode_ok(passcode: str) -> bool:
-    if not PASSCODE_HASH or not isinstance(passcode, str):
+    """oz's passcode, or the guest one if configured. either mints the
+    same session; the guest hash is separate so it can be revoked
+    (drop the env var) without rotating oz's passcode everywhere."""
+    if not isinstance(passcode, str) or not passcode.strip():
         return False
     got = hashlib.sha256(passcode.strip().encode()).hexdigest()
-    return hmac.compare_digest(got, PASSCODE_HASH)
+    ok = False
+    for want in (PASSCODE_HASH, GUEST_PASSCODE_HASH):
+        if want:
+            ok = hmac.compare_digest(got, want) or ok
+    return ok
 
 
 def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
@@ -241,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
             fails = [t for t in _LOGIN_FAILS.get(ip, []) if now - t < 600]
             if len(fails) >= 10:
                 return self._json(429, {"error": "too many tries, wait"})
-            if not PASSCODE_HASH:
+            if not PASSCODE_HASH and not GUEST_PASSCODE_HASH:
                 return self._json(503, {"error": "auth not configured"})
             if not passcode_ok(str(body.get("passcode") or "")):
                 fails.append(now)

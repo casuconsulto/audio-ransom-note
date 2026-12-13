@@ -13,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "web"))
 os.environ["RANSOM_PASSCODE_HASH"] = hashlib.sha256(b"test-pass").hexdigest()
+os.environ["RANSOM_GUEST_PASSCODE_HASH"] = hashlib.sha256(
+    b"guest-pass").hexdigest()
 import server  # noqa: E402
 
 
@@ -22,6 +24,10 @@ class TestAuth(unittest.TestCase):
         self.assertTrue(server.passcode_ok(" test-pass\n"))  # paste-hardened
         self.assertFalse(server.passcode_ok("wrong"))
         self.assertFalse(server.passcode_ok(""))
+
+    def test_guest_passcode(self):
+        self.assertTrue(server.passcode_ok("guest-pass"))
+        self.assertTrue(server.passcode_ok(" guest-pass\n"))
 
     def test_session_roundtrip_and_expiry(self):
         tok = server.make_session(now=1_000_000)

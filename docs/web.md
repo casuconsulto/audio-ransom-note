@@ -42,7 +42,11 @@ be a public jukebox:
 - `POST /api/auth` checks the passcode against
   `RANSOM_PASSCODE_HASH` (sha256 hex, same passcode as oz's other
   properties; hash lives in the box `.env` written by the driver
-  from `~/.config/ransom/passcode-hash`, never in git). session is
+  from `~/.config/ransom/passcode-hash`, never in git) or
+  `RANSOM_GUEST_PASSCODE_HASH` (a second, separately revocable
+  passcode oz can hand out — dec 13 2026, one for his child;
+  hash from `~/.config/ransom/guest-passcode-hash`, revoke by
+  dropping that env entry and redeploying). session is
   a stateless signed-expiry cookie, 30 days, httponly/secure/lax.
   login failures rate-limited per ip.
 - the login form follows the bitwarden rule: no
