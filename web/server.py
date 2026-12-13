@@ -34,7 +34,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(os.environ.get(
     "RANSOM_ROOT", Path(__file__).resolve().parent.parent))
@@ -74,6 +74,36 @@ def valid_session(token: str | None, now: float | None = None) -> bool:
     want = hmac.new(_session_secret(), exp_s.encode(),
                     hashlib.sha256).hexdigest()
     return hmac.compare_digest(sig, want)
+
+
+ENV_COOKIE = "casu-env-ransom"  # site-wide toggle contract (toggle.md)
+
+
+def resolve_env(query: str, cookie_header: str | None,
+                host: str | None) -> tuple[str, str, str | None]:
+    """prod/preview visitor override, same contract as switched
+    projects: ?env=preview|prod wins and sticks via cookie (30d,
+    SameSite=Lax, js-readable so the pill can show state),
+    ?env=clear drops the cookie, invalid values ignored.
+    precedence query > cookie > preview hostname > prod.
+    returns (mode, source, set_cookie_or_none). ransom is still one
+    service on both vhosts (second instance owed), so preview mode
+    currently labels + sticks rather than swapping backends."""
+    q = (parse_qs(query).get("env") or [""])[0]
+    host_mode = "preview" if ".preview." in (host or "") else "prod"
+    if q in ("preview", "prod"):
+        cookie = (f"{ENV_COOKIE}={q}; Path=/; Max-Age={SESSION_TTL}; "
+                  "SameSite=Lax")
+        return q, "query", cookie
+    if q == "clear":
+        return host_mode, "query", f"{ENV_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax"
+    for part in (cookie_header or "").split(";"):
+        part = part.strip()
+        if part.startswith(ENV_COOKIE + "="):
+            val = part.split("=", 1)[1]
+            if val in ("preview", "prod"):
+                return val, "cookie", None
+    return host_mode, ("host" if host_mode == "preview" else "switch"), None
 
 
 def passcode_ok(passcode: str) -> bool:
@@ -177,12 +207,24 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     # -- helpers -----------------------------------------------------
+    def _env(self) -> tuple[str, str, str | None]:
+        if not hasattr(self, "_env_cache"):
+            self._env_cache = resolve_env(
+                urlparse(self.path).query, self.headers.get("Cookie"),
+                self.headers.get("Host"))
+        return self._env_cache
+
     def _send(self, code: int, body: bytes, ctype: str,
               extra: dict | None = None):
+        mode, source, set_cookie = self._env()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Robots-Tag", "noindex")
+        self.send_header("x-served-from", mode)
+        self.send_header("x-env-source", source)
+        if set_cookie:
+            self.send_header("Set-Cookie", set_cookie)
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()

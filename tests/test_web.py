@@ -39,6 +39,33 @@ class TestAuth(unittest.TestCase):
         self.assertFalse(server.valid_session("garbage"))
 
 
+class TestEnvOverride(unittest.TestCase):
+    def test_query_preview_sticks_via_cookie(self):
+        mode, source, cookie = server.resolve_env(
+            "env=preview", None, "ransom.casuconsulto.click")
+        self.assertEqual((mode, source), ("preview", "query"))
+        self.assertIn("casu-env-ransom=preview", cookie)
+
+    def test_cookie_wins_over_host(self):
+        mode, source, cookie = server.resolve_env(
+            "", "casu-env-ransom=preview", "ransom.casuconsulto.click")
+        self.assertEqual((mode, source, cookie),
+                         ("preview", "cookie", None))
+
+    def test_clear_drops_cookie(self):
+        mode, source, cookie = server.resolve_env(
+            "env=clear", "casu-env-ransom=preview",
+            "ransom.casuconsulto.click")
+        self.assertEqual(mode, "prod")
+        self.assertIn("Max-Age=0", cookie)
+
+    def test_preview_host_and_invalid_ignored(self):
+        self.assertEqual(server.resolve_env(
+            "", None, "ransom.preview.casuconsulto.click")[0], "preview")
+        self.assertEqual(server.resolve_env(
+            "env=bogus", None, "ransom.casuconsulto.click")[0], "prod")
+
+
 @unittest.skipUnless((ROOT / "ransom.db").exists()
                      and (ROOT / "blobs").exists(),
                      "corpus db/blobs not present")

@@ -235,7 +235,14 @@ details summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 <script>
 'use strict';
 var $=function(id){return document.getElementById(id)};
-if(location.hostname.indexOf('.preview.')>-1)$('previewPill').style.display='block';
+(function(){var q=new URLSearchParams(location.search).get('env');
+ var c=(document.cookie.match(/(?:^|; )casu-env-ransom=(preview|prod)/)||[])[1];
+ var mode=(q==='preview'||q==='prod')?q:(q==='clear'
+  ?(location.hostname.indexOf('.preview.')>-1?'preview':'prod')
+  :(c||(location.hostname.indexOf('.preview.')>-1?'preview':'prod')));
+ if(mode==='preview'){var p=$('previewPill');p.style.display='block';
+  p.title='tap to clear env override';p.style.cursor='pointer';
+  p.onclick=function(){location.search='?env=clear'};}})();
 var EXAMPLES=['we never love the money',
  'the refrigerator is full of photosynthesis and money',
  'i got money and i love my life',
