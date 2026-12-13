@@ -1,1 +1,38 @@
-{"corpus":"v2-watts-full-lectures","note":"alan watts full lectures (oz dec 13 2026 ~13:24 cst). corpus-v2 first wave ingested only the first 8 minutes of letting go (52min) and the real you (19min) under the long-spoken-source excerpt rule; the dream of life is already full. route: continuation parts, acquire_section *480-end, ingested as '(part 2)' songs so existing first-8-min rows are untouched and no words duplicate (a word straddling 480s may clip, accepted). separation none: watts is already a clean vocal, demucs skipped, vocal stem = decoded source (oz dec 13). metadata only, no audio; all private_only (spec section 11). audio_url = local acquisition path outside git.","resolve_failed":[],"track_count":2,"tracks":[{"acquire_section":"*480-end","album":null,"artist":"Alan Watts","audio_url":"file:///home/hatch/workspace/audio-ransom-note/work/v2/_F_-fTJvEw0-part2.mp3","cell":"spoken","duration_ms":2649000,"external_id":"yt:_F_-fTJvEw0-part2","first_ingest":false,"found_title":"Letting Go - Alan Watts","permalink_url":"https://www.youtube.com/watch?v=_F_-fTJvEw0","rights_class":"private_only","separation":"none","title":"Letting Go (part 2)"},{"acquire_section":"*480-end","album":null,"artist":"Alan Watts","audio_url":"file:///home/hatch/workspace/audio-ransom-note/work/v2/Xr-ZorAmNww-part2.mp3","cell":"spoken","duration_ms":647000,"external_id":"yt:Xr-ZorAmNww-part2","first_ingest":false,"found_title":"Alan Watts - The Real You - Full Lecture","permalink_url":"https://www.youtube.com/watch?v=Xr-ZorAmNww","rights_class":"private_only","separation":"none","title":"The Real You (part 2)"}]}
+{
+ "corpus": "v2-watts-full-lectures",
+ "note": "alan watts full lectures (oz dec 13 2026 ~13:24 cst). corpus-v2 first wave ingested only the first 8 minutes of letting go (52min) and the real you (19min) under the long-spoken-source excerpt rule; the dream of life is already full. route: continuation parts, acquire_section *480-<duration>, ingested as '(part 2)' songs so existing first-8-min rows are untouched and no words duplicate (a word straddling 480s may clip, accepted). separation none: watts is already a clean vocal, demucs skipped, vocal stem = decoded source (oz dec 13). metadata only, no audio; all private_only (spec section 11). audio_url = local acquisition path outside git.",
+ "resolve_failed": [],
+ "track_count": 2,
+ "tracks": [
+  {
+   "acquire_section": "*480-3129",
+   "album": null,
+   "artist": "Alan Watts",
+   "audio_url": "file:///home/hatch/workspace/audio-ransom-note/work/v2/_F_-fTJvEw0-part2.mp3",
+   "cell": "spoken",
+   "duration_ms": 2649000,
+   "external_id": "yt:_F_-fTJvEw0-part2",
+   "first_ingest": false,
+   "found_title": "Letting Go - Alan Watts",
+   "permalink_url": "https://www.youtube.com/watch?v=_F_-fTJvEw0",
+   "rights_class": "private_only",
+   "separation": "none",
+   "title": "Letting Go (part 2)"
+  },
+  {
+   "acquire_section": "*480-1127",
+   "album": null,
+   "artist": "Alan Watts",
+   "audio_url": "file:///home/hatch/workspace/audio-ransom-note/work/v2/Xr-ZorAmNww-part2.mp3",
+   "cell": "spoken",
+   "duration_ms": 647000,
+   "external_id": "yt:Xr-ZorAmNww-part2",
+   "first_ingest": false,
+   "found_title": "Alan Watts - The Real You - Full Lecture",
+   "permalink_url": "https://www.youtube.com/watch?v=Xr-ZorAmNww",
+   "rights_class": "private_only",
+   "separation": "none",
+   "title": "The Real You (part 2)"
+  }
+ ]
+}
