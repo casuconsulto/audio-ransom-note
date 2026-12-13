@@ -13,7 +13,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SSH="ssh -i /home/hatch/.ssh/id_ed25519 -o IdentitiesOnly=yes -o ProxyCommand=none -p 22"
+SSH="ssh -i /home/hatch/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ProxyCommand=none -p 22"
 DEST="tacitus@cloud.casuconsulto.click:/srv/projects/ransom"
 
 rsync -az -e "$SSH" blobs/ "$DEST/blobs/"
