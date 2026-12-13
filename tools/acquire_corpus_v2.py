@@ -25,16 +25,25 @@ def main():
     failed = []
     for t in manifest["tracks"]:
         vid = t["external_id"].split(":", 1)[1]
+        # dest follows the manifest audio_url filename when it is a
+        # local path (continuation parts share a video id)
         dest = OUT / f"{vid}.mp3"
+        if t.get("audio_url", "").startswith("file://"):
+            dest = OUT / Path(t["audio_url"].removeprefix("file://")).name
         if dest.exists() and dest.stat().st_size > 100_000:
             skipped += 1
             print(f"skip present {t['artist']} - {t['title']}", flush=True)
             continue
         cmd = [YTDLP, "--no-playlist", "--no-warnings", "-x", "--audio-format", "mp3",
-               "--audio-quality", "192K", "-o", str(OUT / f"{vid}.%(ext)s")]
-        # long spoken-word sources: first 8 minutes is plenty of vocabulary
-        # and keeps demucs/whisper ingest tractable (documented in manifest docs)
-        if (t.get("duration_ms") or 0) > 600_000:
+               "--audio-quality", "192K", "-o", str(dest.with_suffix(".%(ext)s"))]
+        if t.get("acquire_section"):
+            # explicit section (e.g. watts full-lecture continuation
+            # "*480-end", dec 13 2026) overrides the excerpt rule
+            cmd += ["--download-sections", t["acquire_section"],
+                    "--force-keyframes-at-cuts"]
+        elif (t.get("duration_ms") or 0) > 600_000:
+            # long spoken-word sources: first 8 minutes is plenty of
+            # vocabulary and keeps ingest tractable (manifest docs)
             cmd += ["--download-sections", "*0-480", "--force-keyframes-at-cuts"]
         cmd.append(t["permalink_url"])
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)

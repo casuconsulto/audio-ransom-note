@@ -85,6 +85,38 @@ class TestRegister(unittest.TestCase):
             self.assertEqual(row[0], "Adele")
             self.assertEqual(json.loads(row[1]), [])
 
+    def test_separation_none_spoken_word(self):
+        # oz dec 13 2026: clean spoken vocal skips demucs entirely;
+        # vocal stem is the decoded source, no instrumental stem
+        import math
+        import wave
+        from array import array
+        from ransom_note.ingest import Ingest
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            wav_path = d / "lecture.wav"
+            with wave.open(str(wav_path), "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+                frames = array("h", [int(8000 * math.sin(i / 10))
+                                     for i in range(16000)])
+                w.writeframes(frames.tobytes())
+            ing = Ingest(d / "t.db", d / "blobs", d / "work")
+            entry = {"external_id": "yt:watts", "artist": "Alan Watts",
+                     "title": "Letting Go (part 2)", "album": None,
+                     "duration_ms": 2649000, "audio_url": wav_path.as_uri(),
+                     "permalink_url": None, "rights_class": "private_only",
+                     "separation": "none"}
+            ing.register(entry)
+            result = ing.separate(entry)
+            self.assertEqual(result["separation"], "none")
+            kinds = [r[0] for r in ing.conn.execute(
+                "select kind from stem order by kind")]
+            self.assertEqual(kinds, ["mix", "vocal"])
+            sep = ing.conn.execute(
+                "select separation_json from stem where kind='vocal'"
+            ).fetchone()[0]
+            self.assertEqual(json.loads(sep)["method"], "none")
+
 
 class TestSegmentation(unittest.TestCase):
     def words(self, specs):

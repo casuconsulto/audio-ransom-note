@@ -163,6 +163,23 @@ class Ingest:
         mix_path = self.blobs.path_for(mix["blob_sha256"], "mp3")
         if not mix_path.exists():  # ext may differ; find by hash
             mix_path = next(self.blobs.root.glob(mix["blob_sha256"] + ".*"))
+        if entry.get("separation") == "none":
+            # spoken word (oz dec 13 2026): source is already a clean
+            # vocal; demucs would only add artifacts. vocal stem =
+            # decoded source, no instrumental stem.
+            out = self.work / "noseparation" / entry["external_id"].replace(":", "_")
+            out.mkdir(parents=True, exist_ok=True)
+            vocal_wav = out / "vocals.wav"
+            proc = subprocess.run(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(mix_path),
+                 "-vn", str(vocal_wav)], capture_output=True, text=True)
+            if proc.returncode != 0 or not vocal_wav.exists():
+                raise RuntimeError(f"decode failed: {proc.stderr[-2000:]}")
+            sep = {"method": "none",
+                   "reason": "spoken word, source is clean vocal"}
+            self.add_stem(song["id"], "vocal", vocal_wav, "wav", sep)
+            return {"vocal_blob": self.stem_row(song["id"], "vocal")["blob_sha256"],
+                    "separation": "none"}
         out = self.work / "demucs" / entry["external_id"].replace(":", "_")
         out.mkdir(parents=True, exist_ok=True)
         cmd = [str(DEMUCS_PYTHON), "-m", "demucs", "--two-stems=vocals",
