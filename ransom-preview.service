@@ -1,0 +1,18 @@
+[Unit]
+Description=ransom-preview — audio ransom note preview instance
+After=network.target
+
+[Service]
+Type=simple
+User=tacitus
+WorkingDirectory=/srv/projects/ransom-preview
+Environment=RANSOM_ROOT=/srv/projects/ransom-preview
+Environment=RANSOM_PORT=8078
+EnvironmentFile=/srv/projects/ransom-preview/.env
+ExecStart=/usr/bin/python3 /srv/projects/ransom-preview/web/server.py
+Restart=on-failure
+RestartSec=3
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target
