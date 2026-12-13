@@ -180,8 +180,9 @@ audio{width:100%;margin:10px 0}
 .word.flagged{opacity:.55}
 .word.flagged .flagbtn{color:var(--theme-danger,#ff5d5d)}
 .err{color:var(--theme-danger,#ff5d5d);min-height:20px}
-.pill{display:none;position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));
- background:#ff2e88;color:#fff;padding:6px 14px;border-radius:999px;font-size:13px;z-index:9}
+.pill{display:none;position:fixed;right:12px;left:auto;bottom:calc(12px + env(safe-area-inset-bottom));
+ background:#ff2e88;color:#fff;padding:6px 14px;border-radius:999px;font-size:13px;z-index:99;
+ max-width:calc(100vw - 24px);box-sizing:border-box}
 details summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 .small{font-size:13px;color:var(--theme-muted,#a3a294)}
 .artist{padding:2px 0}
