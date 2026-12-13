@@ -2,7 +2,8 @@
 
 a vocal splice engine: a database of vocal stems chopped — non-destructively,
 as offset ranges — into phrases and words, so new vocal performances can be
-assembled over other music.
+assembled over other music. magazine cut-out letters, except the letters
+sing and half of them are from a different decade.
 
 four modes, one database:
 
@@ -155,6 +156,16 @@ same service). passcode-gated: shell + og image public, every corpus
 api and rendered wav behind oz's session cookie. runs on the cloudzy
 box behind caddy because say/render need the db, blobs, and
 ffmpeg/rubberband. architecture + corpus-sync path: `docs/web.md`.
+
+deploys go through the deployment driver, service channel, slug
+`ransom` — no hand-run rsync/scp to the box:
+
+    ~/workspace/deploy-budget/driver/deploy.py ransom --channel service --what ... --why-prod ... --verified ...
+
+preview is ransom.preview.casuconsulto.click, prod is
+ransom.casuconsulto.click. a deploy counts as successful only when
+the driver-minted token is observed live at `/.deploy-token` on the
+deployed surface — a green command with no token is a rumor.
 
 no audio lives in this repo — no stems, no renders, no commercial lyric sheets.
 code, spec, tests, and synthetic fixtures only. stems and the database stay on
