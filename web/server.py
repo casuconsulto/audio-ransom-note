@@ -43,6 +43,8 @@ PORT = int(os.environ.get("RANSOM_PORT", "8077"))
 PASSCODE_HASH = os.environ.get("RANSOM_PASSCODE_HASH", "").strip().lower()
 GUEST_PASSCODE_HASH = os.environ.get(
     "RANSOM_GUEST_PASSCODE_HASH", "").strip().lower()
+GUEST2_PASSCODE_HASH = os.environ.get(
+    "RANSOM_GUEST2_PASSCODE_HASH", "").strip().lower()
 SESSION_TTL = 30 * 24 * 3600
 _RENDER_LOCK = threading.Lock()  # 1gb box: one render at a time
 _LOGIN_FAILS: dict[str, list[float]] = {}
@@ -114,7 +116,8 @@ def passcode_ok(passcode: str) -> bool:
         return False
     got = hashlib.sha256(passcode.strip().encode()).hexdigest()
     ok = False
-    for want in (PASSCODE_HASH, GUEST_PASSCODE_HASH):
+    for want in (PASSCODE_HASH, GUEST_PASSCODE_HASH,
+                 GUEST2_PASSCODE_HASH):
         if want:
             ok = hmac.compare_digest(got, want) or ok
     return ok
