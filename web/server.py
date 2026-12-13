@@ -138,12 +138,12 @@ def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
     from ransom_note.edl import ENGINES, resolve
     from ransom_note.render import render, store_edl
     from ransom_note.say import (build_edl, choose, load_candidates,
-                                tokenize, tokenize_with_punct)
+                                parse_input)
 
     if engine not in ENGINES:
         raise ValueError(f"unknown engine: {engine}")
-    tp = tokenize_with_punct(text or "")
-    tokens = [t for t, _ in tp]
+    parsed = parse_input(text or "")  # WordParamError -> 400 upstream
+    tokens = [p.token for p in parsed]
     if not tokens:
         raise ValueError("nothing to say: no words in input")
     if len(tokens) > 60:
@@ -151,7 +151,8 @@ def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
     conn = dbmod.connect(ROOT / "ransom.db")
     choices = choose(tokens, load_candidates(conn), seed=seed,
                      artist_bias=artist or None,
-                     puncts=[p for _, p in tp])
+                     puncts=[p.punct for p in parsed],
+                     params=[p.params for p in parsed])
     words = [{
         "token": ch.token,
         "skipped": ch.candidate is None,
