@@ -208,11 +208,13 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- helpers -----------------------------------------------------
     def _env(self) -> tuple[str, str, str | None]:
-        if not hasattr(self, "_env_cache"):
-            self._env_cache = resolve_env(
-                urlparse(self.path).query, self.headers.get("Cookie"),
-                self.headers.get("Host"))
-        return self._env_cache
+        # no caching: caddy pools upstream connections, and this
+        # handler instance serves every request on one connection —
+        # a cached env leaks the first request's mode to the rest
+        # (caught live dec 13: canonical answered preview/host).
+        return resolve_env(urlparse(self.path).query,
+                           self.headers.get("Cookie"),
+                           self.headers.get("Host"))
 
     def _send(self, code: int, body: bytes, ctype: str,
               extra: dict | None = None):
