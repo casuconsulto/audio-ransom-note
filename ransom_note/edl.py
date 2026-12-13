@@ -77,6 +77,11 @@ class Edl:
     grid_offset_s: float = 0.0
     duck_db: float = 3.0
     loudness_match: bool = True
+    # say-mode boundary fix (oz dec 12 2026): extend word slices into
+    # their handles until the tail decays, crossfade the joins.
+    # opt-in per edl; say builds with it on, hand edls default off so
+    # existing renders/hashes are untouched.
+    boundary_extend: bool = False
     intruder_offset_db: float = -1.5  # spec §8.5: slightly under host
     master_target_rms_db: float = -14.0
     true_peak_ceiling_db: float = -1.0
@@ -90,6 +95,7 @@ class Edl:
             "host": self.host, "engine": self.engine,
             "grid_bpm": self.grid_bpm, "grid_offset_s": self.grid_offset_s,
             "duck_db": self.duck_db, "loudness_match": self.loudness_match,
+            "boundary_extend": self.boundary_extend,
             "intruder_offset_db": self.intruder_offset_db,
             "master_target_rms_db": self.master_target_rms_db,
             "true_peak_ceiling_db": self.true_peak_ceiling_db,
@@ -129,7 +135,7 @@ def parse_edl(data: dict) -> Edl:
         raise EdlError("edl root must be a mapping")
     unknown = set(data) - {"title", "distribution_intent", "host", "engine",
                            "grid_bpm", "grid_offset_s", "duck_db",
-                           "loudness_match", "intruder_offset_db",
+                           "loudness_match", "boundary_extend", "intruder_offset_db",
                            "master_target_rms_db", "true_peak_ceiling_db",
                            "sample_rate", "events"}
     if unknown:
@@ -195,6 +201,7 @@ def parse_edl(data: dict) -> Edl:
         grid_offset_s=_num(data, "grid_offset_s", 0, lo=0),
         duck_db=_num(data, "duck_db", 3.0, lo=0, hi=24),
         loudness_match=bool(data.get("loudness_match", True)),
+        boundary_extend=bool(data.get("boundary_extend", False)),
         intruder_offset_db=_num(data, "intruder_offset_db", -1.5, lo=-24, hi=12),
         master_target_rms_db=_num(data, "master_target_rms_db", -14.0, lo=-40, hi=0),
         true_peak_ceiling_db=_num(data, "true_peak_ceiling_db", -1.0, lo=-12, hi=0),
@@ -274,6 +281,18 @@ def resolve(conn: sqlite3.Connection, edl: Edl) -> Edl:
         if row is None:
             raise EdlError(f"{ctx}: {e.source_kind}_id {e.source_id} not in db")
         e.row = dict(row)
+        if e.source_kind == "word":
+            # neighbor cores in the same phrase bound boundary
+            # extension: a tail may decay into the gap, never into
+            # the next word (or back into the previous one).
+            nxt = conn.execute(
+                "select min(start_s) from word where phrase_id=? and start_s>?",
+                (e.row["phrase_id"], e.row["start_s"])).fetchone()
+            prv = conn.execute(
+                "select max(end_s) from word where phrase_id=? and end_s<=?",
+                (e.row["phrase_id"], e.row["start_s"])).fetchone()
+            e.row["next_start_s"] = nxt[0] if nxt else None
+            e.row["prev_end_s"] = prv[0] if prv else None
     if edl.host:
         h = edl.host
         song = conn.execute(

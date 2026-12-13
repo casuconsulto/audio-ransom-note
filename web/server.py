@@ -79,7 +79,8 @@ def passcode_ok(passcode: str) -> bool:
 
 def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
                  pitch: float = 0.0, pitch_vary: float = 0.0,
-                 seed: int = 0, artist: str | None = None) -> dict:
+                 seed: int = 0, artist: str | None = None,
+                 boundary_extend: bool = True) -> dict:
     """run the say pipeline in-process; returns the api payload.
 
     missing words are silently skipped in the audio (oz's rule) and
@@ -117,7 +118,8 @@ def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
         raise ValueError("corpus can't say any of that")
     edl = resolve(conn, build_edl(
         text, choices, gap_s=gap, engine=engine, pitch=pitch,
-        pitch_vary=pitch_vary, seed=seed))
+        pitch_vary=pitch_vary, seed=seed,
+        boundary_extend=boundary_extend))
     out = ROOT / "renders" / f"{edl.hash()}.wav"
     report_path = out.with_suffix(".report.json")
     with _RENDER_LOCK:
@@ -262,6 +264,7 @@ class Handler(BaseHTTPRequestHandler):
                     pitch_vary=max(0.0, min(6.0, float(
                         body.get("pitch_vary") or 0))),
                     seed=int(body.get("seed") or 0),
+                    boundary_extend=body.get("boundary_extend") is not False,
                     artist=(str(body["artist"])[:64]
                             if body.get("artist") else None))
             except ValueError as exc:

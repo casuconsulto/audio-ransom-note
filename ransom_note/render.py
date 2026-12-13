@@ -15,6 +15,16 @@ placement semantics: an event's core start lands at at_s (anchor onset/
 free), or quantized to the beat grid (anchor beat); sequential events
 (no at_s) follow the previous event's core end + gap_s. handles extend
 around the core and are crossfaded, not counted in placement.
+
+boundary_extend (say mode, oz dec 12 2026): word slices decode past
+their stored handles (tail cap 120ms, onset cap 40ms) and cut where
+the tail energy decays to -40db (or at the trough before the next
+source word's attack — whisper boundaries are contiguous, median
+neighbor gap 0s, so neighbor cores can't bound extension)
+below the core peak window, instead of the first energy minimum in a
+~14ms handle — words were audibly cut off early. sequential joins at
+gap <= 0 get an equal-power crossfade over the overlap. placement and
+core timing are unchanged; only tails/onsets and joins soften.
 """
 from __future__ import annotations
 
@@ -60,15 +70,51 @@ def render(edl: Edl, blob_dir: Path) -> tuple[np.ndarray, dict]:
         r = e.row
         core_start, core_end = float(r["start_s"]), float(r["end_s"])
         pre, post = float(r["handle_pre_s"]), float(r["handle_post_s"])
-        raw = dsp.decode(blob_dir / f"{r['blob_sha256']}.{r['ext']}", sr,
-                         start_s=max(0.0, core_start - pre),
-                         duration_s=(core_end - core_start) + pre + post)
-        # cut points inside handles: pre-handle window is [0, pre],
-        # post-handle window is [pre+core, end]
         core_dur = core_end - core_start
-        cut_pre = dsp.choose_cut(raw, sr, 0.0, pre) if pre > 0.005 else 0.0
-        cut_post = (dsp.choose_cut(raw, sr, pre + core_dur, pre + core_dur + post)
-                    if post > 0.005 else pre + core_dur)
+        # boundary extension (say mode): word handles average ~14ms,
+        # too tight for a sung tail — decode past them (tail cap
+        # 120ms, onset cap 40ms), bounded by neighbor cores, and cut
+        # where the energy actually decays instead of at the first
+        # energy minimum inside the handle.
+        extend = edl.boundary_extend and e.source_kind == "word"
+        tail_ext_s = onset_ext_s = 0.0
+        if extend:
+            # neighbor cores do NOT bound the caps: whisper
+            # boundaries are contiguous (median gap 0s), so that
+            # bound would no-op ~87% of words. dsp.tail_cut_s stops
+            # at the trough before the next word's attack instead;
+            # onset incursion past prev_end is kept small (25ms)
+            # and crossfaded in.
+            post_cap = 0.120
+            prev_end = r.get("prev_end_s")
+            gap_before = 0.040 if prev_end is None else max(
+                0.0, core_start - float(prev_end))
+            pre_cap = min(0.040, gap_before + 0.025)
+            pre_win = min(core_start, max(pre, pre_cap))
+            post_win = max(post, post_cap)
+        else:
+            pre_win, post_win = pre, post
+        raw = dsp.decode(blob_dir / f"{r['blob_sha256']}.{r['ext']}", sr,
+                         start_s=max(0.0, core_start - pre_win),
+                         duration_s=core_dur + pre_win + post_win)
+        if extend:
+            # offsets inside raw: core is [pre_win, pre_win+core_dur]
+            base_pre = min(pre, 0.015)  # always keep a little pre-roll
+            onset = dsp.onset_cut_s(raw, sr, pre_win,
+                                    pre_win - pre_cap)
+            cut_pre = min(pre_win - base_pre, onset)
+            onset_ext_s = max(0.0, (pre_win - base_pre) - cut_pre)
+            cut_post = dsp.tail_cut_s(raw, sr, pre_win + core_dur,
+                                      pre_win + core_dur + post_cap)
+            tail_ext_s = max(0.0, cut_post - (pre_win + core_dur))
+            pre = pre_win  # core offset math below uses the window
+        else:
+            # cut points inside handles: pre-handle window is [0, pre],
+            # post-handle window is [pre+core, end]
+            cut_pre = dsp.choose_cut(raw, sr, 0.0, pre) if pre > 0.005 else 0.0
+            cut_post = (dsp.choose_cut(raw, sr, pre + core_dur,
+                                       pre + core_dur + post)
+                        if post > 0.005 else pre + core_dur)
         seg = raw[int(cut_pre * sr):int(cut_post * sr)]
         core_offset_s = pre - cut_pre  # where the core starts inside seg
         ratio = e.stretch_ratio
@@ -104,11 +150,14 @@ def render(edl: Edl, blob_dir: Path) -> tuple[np.ndarray, dict]:
             "at_s": round(at, 4), "core_duration_s": round(core_dur * ratio, 4),
             "pitch_semitones": e.pitch_semitones, "stretch_ratio": round(ratio, 4),
             "gain_db_applied": round(applied_gain, 2),
+            "tail_extend_ms": round(tail_ext_s * 1000, 1),
+            "onset_extend_ms": round(onset_ext_s * 1000, 1),
             "cut_pre_s": round(core_start - pre + cut_pre, 4),
             "cut_post_s": round(core_start - pre + cut_post, 4),
             "core_range_s": [core_start, core_end],
             "anchor": e.anchor, "duck_db": e.duck_db if e.duck_db is not None else edl.duck_db,
             "_audio": seg, "_core_offset_s": core_offset_s,
+            "_sequential": e.at_s is None, "_gap_s": e.gap_s,
         })
     total_s = max([len(bed) / sr] + [p["at_s"] + p["core_duration_s"] + 0.5
                                      for p in placed])
@@ -119,10 +168,27 @@ def render(edl: Edl, blob_dir: Path) -> tuple[np.ndarray, dict]:
                  for p in placed]
         env = dsp.duck_envelope(len(bed), sr, spans)
         mix[:len(bed)] += bed * env[:, None]
+    # boundary-extend joins: consecutive sequential slices with
+    # gap <= 0 overlap by (tail extension + pre-roll); equal-power
+    # crossfade that overlap instead of butt-joining two edge fades.
+    # gap > 0 keeps its semantics — tails decay into the silence.
+    if edl.boundary_extend:
+        for prev_p, next_p in zip(placed, placed[1:]):
+            if not next_p["_sequential"] or next_p["_gap_s"] > 0:
+                continue
+            prev_start = int((prev_p["at_s"] - prev_p["_core_offset_s"]) * sr)
+            next_start = int((next_p["at_s"] - next_p["_core_offset_s"]) * sr)
+            overlap = (prev_start + len(prev_p["_audio"])) - next_start
+            overlap = min(overlap, int(0.120 * sr))
+            if overlap >= 2:
+                (prev_p["_audio"], next_p["_audio"]) = \
+                    dsp.apply_overlap_crossfade(
+                        prev_p["_audio"], next_p["_audio"], overlap)
     for p in placed:
         start = int((p["at_s"] - p["_core_offset_s"]) * sr)
         audio = p.pop("_audio")
         p.pop("_core_offset_s")
+        p.pop("_sequential"); p.pop("_gap_s")
         lo, hi = max(0, start), min(len(mix), start + len(audio))
         if hi > lo:
             mix[lo:hi] += audio[lo - start:hi - start]

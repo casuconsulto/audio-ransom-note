@@ -175,7 +175,8 @@ def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
 
 def build_edl(text: str, choices: list[Choice], gap_s: float = 0.0,
               engine: str = "rubberband", pitch: float = 0.0,
-              pitch_vary: float = 0.0, seed: int = 0) -> Edl:
+              pitch_vary: float = 0.0, seed: int = 0,
+              boundary_extend: bool = True) -> Edl:
     """programmatic edl: free anchor, sequential, tight by default.
 
     gap default is 0 — oz heard the proof render's 0.12s gaps as
@@ -195,7 +196,7 @@ def build_edl(text: str, choices: list[Choice], gap_s: float = 0.0,
             note=f"say: {ch.token}"))
     return Edl(title=f"say: {text}", events=events,
                distribution_intent="private", engine=engine,
-               loudness_match=False)
+               loudness_match=False, boundary_extend=boundary_extend)
 
 
 def report(choices: list[Choice]) -> str:
@@ -236,6 +237,10 @@ def main(argv=None) -> int:
                     help="bias instance choice toward this artist")
     ap.add_argument("--out", type=Path, default=None,
                     help="output wav (default renders/<edl-hash>.wav)")
+    ap.add_argument("--no-boundary-extend", action="store_true",
+                    help="old hard cuts at whisper boundaries (default: "
+                         "extend word tails until they decay, crossfade "
+                         "joins — oz dec 12 2026)")
     ap.add_argument("--dry-run", action="store_true",
                     help="show chosen instances + skips, render nothing")
     ap.add_argument("--db", type=Path, default=ROOT / "ransom.db")
@@ -261,7 +266,8 @@ def main(argv=None) -> int:
     from .render import render, store_edl
     edl = build_edl(text, choices, gap_s=args.gap, engine=args.engine,
                     pitch=args.pitch, pitch_vary=args.pitch_vary,
-                    seed=args.seed)
+                    seed=args.seed,
+                    boundary_extend=not args.no_boundary_extend)
     edl = resolve(conn, edl)
     out = args.out or (ROOT / "renders" / f"{edl.hash()}.wav")
     report_path = out.with_suffix(".report.json")

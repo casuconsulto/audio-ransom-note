@@ -268,3 +268,100 @@ def stretch_and_pitch(engine: str, x: np.ndarray, sr: int, ratio: float,
     if engine not in ENGINES:
         raise ValueError(f"unknown engine {engine!r}, have {sorted(ENGINES)}")
     return ENGINES[engine](x, sr, ratio, semitones)
+
+
+# --- boundary extension (say mode, oz dec 12 2026) -----------------------
+# whisper word ends are approximate and sung legato tails bleed past
+# them; cutting at core_end (+ a ~14ms average word handle) chops words
+# audibly. these find where the tail actually decays to a floor
+# relative to the core's own peak, so the slice can extend into its
+# post-handle (and a little pre-handle for clipped onsets) instead.
+
+def _window_rms_db(x: np.ndarray, sr: int, win_ms: float = 5.0) -> np.ndarray:
+    """rms db per non-overlapping window of the mono sum."""
+    mono = x.mean(axis=1).astype(np.float64) if x.ndim == 2 else x.astype(np.float64)
+    win = max(1, int(win_ms / 1000 * sr))
+    n = len(mono) // win
+    if n == 0:
+        return np.array([-120.0])
+    frames = mono[:n * win].reshape(n, win)
+    rms = np.sqrt(np.mean(frames ** 2, axis=1))
+    return 20 * np.log10(np.maximum(rms, 1e-9))
+
+
+def tail_cut_s(x: np.ndarray, sr: int, core_end_s: float, max_end_s: float,
+               floor_db: float = -40.0, win_ms: float = 5.0) -> float:
+    """where a word tail has decayed: first point at/after core_end_s
+    where window rms stays below (core peak window rms + floor_db) for
+    two consecutive windows. never before core_end_s, never past
+    max_end_s (the cap / next-word bound the caller computed). a tail
+    that never decays (hard cut, next word legato) lands on the cap."""
+    if max_end_s <= core_end_s:
+        return core_end_s
+    levels = _window_rms_db(x, sr, win_ms)
+    win_s = win_ms / 1000
+    core_windows = max(1, int(core_end_s / win_s))
+    ref = float(np.max(levels[:core_windows]))
+    if ref <= -100:
+        return core_end_s
+    threshold = ref + floor_db
+    start = int(core_end_s / win_s)
+    local_min, local_min_i = float("inf"), start
+    for i in range(start, len(levels) - 1):
+        if levels[i] < local_min:
+            local_min, local_min_i = float(levels[i]), i
+        if levels[i] < threshold and levels[i + 1] < threshold:
+            return min(max_end_s, max(core_end_s, (i + 1) * win_s))
+        # next-word attack: energy fell well below the core then
+        # rises hard again — that rise is the following word in the
+        # source, not this tail. cut at the trough before it.
+        # (whisper word boundaries are usually contiguous — median
+        # neighbor gap in corpus v1+v2 is 0s — so bounding extension
+        # at next_start would make it a no-op for ~87% of words;
+        # trough detection is the bound that actually works.)
+        if local_min < ref - 12 and levels[i] > local_min + 10:
+            return min(max_end_s, max(core_end_s, (local_min_i + 1) * win_s))
+    return max_end_s
+
+
+def onset_cut_s(x: np.ndarray, sr: int, core_start_s: float,
+                min_start_s: float, floor_db: float = -40.0,
+                win_ms: float = 5.0) -> float:
+    """conservative clipped-onset recovery: walk backwards from
+    core_start_s while windows stay above the floor (energy the
+    timestamp cut into); stop at the first quiet window or at
+    min_start_s (cap / previous-word bound). quiet pre-roll means no
+    extension — returns core_start_s."""
+    if min_start_s >= core_start_s:
+        return core_start_s
+    levels = _window_rms_db(x, sr, win_ms)
+    win_s = win_ms / 1000
+    core_lo = int(core_start_s / win_s)
+    ref = float(np.max(levels[core_lo:])) if core_lo < len(levels) else -120.0
+    if ref <= -100:
+        return core_start_s
+    threshold = ref + floor_db
+    i = core_lo - 1
+    earliest = int(min_start_s / win_s)
+    while i >= earliest and i >= 0 and levels[i] >= threshold:
+        i -= 1
+    if i == core_lo - 1:
+        return core_start_s  # quiet right before the core: nothing clipped
+    return max(min_start_s, (i + 1) * win_s)
+
+
+def apply_overlap_crossfade(prev: np.ndarray, nxt: np.ndarray,
+                            overlap: int) -> tuple[np.ndarray, np.ndarray]:
+    """equal-power crossfade over the region where two consecutive
+    slices overlap in the mix: prev's last `overlap` samples fade out,
+    nxt's first `overlap` fade in. returns copies; lengths unchanged,
+    so placement/timing is untouched — only the join softens."""
+    n = min(overlap, len(prev), len(nxt))
+    if n < 2:
+        return prev, nxt
+    fin, fout = equal_power_fade(n)
+    prev = prev.copy()
+    nxt = nxt.copy()
+    prev[-n:] *= fout[:, None]
+    nxt[:n] *= fin[:, None]
+    return prev, nxt
