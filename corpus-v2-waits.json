@@ -1,8 +1,8 @@
 {
   "corpus": "v2-waits-addendum",
-  "note": "tom waits rain dogs-era addendum (oz dec 12 2026, post-first-wave; approved dec 13 2026). picks: singapore (spoken-ish narrative, dense common words), clap hands (chant, repetitive, clear), downtown train (melodic, clearest diction of the four), tango till they're sore (piano ballad, clear). gravel voice — diction is the question. metadata only, no audio; all private_only (spec section 11). audio_url = local acquisition path outside git.",
+  "note": "tom waits rain dogs-era addendum (oz dec 12 2026, post-first-wave; approved dec 13 2026). picks: singapore (spoken-ish narrative, dense common words), clap hands (chant, repetitive, clear), downtown train (melodic, clearest diction of the four), tango till they're sore (piano ballad, clear); cemetery polka added dec 13 2026 at oz's request (one of his favorite waits songs, short family-tree chant). gravel voice — diction is the question. metadata only, no audio; all private_only (spec section 11). audio_url = local acquisition path outside git.",
   "resolve_failed": [],
-  "track_count": 4,
+  "track_count": 5,
   "tracks": [
     {
       "album": "Rain Dogs",
@@ -55,6 +55,19 @@
       "permalink_url": "https://www.youtube.com/watch?v=FSZxJpf1IHI",
       "rights_class": "private_only",
       "title": "Tango Till They're Sore"
+    },
+    {
+      "external_id": "yt:MfsriAiPl5I",
+      "cell": "rock",
+      "title": "Cemetery Polka",
+      "artist": "Tom Waits",
+      "found_title": "Tom Waits - \"Cemetery Polka\"",
+      "album": "Rain Dogs",
+      "duration_ms": 107000,
+      "audio_url": "file:///home/hatch/workspace/audio-ransom-note/work/v2/MfsriAiPl5I.mp3",
+      "permalink_url": "https://www.youtube.com/watch?v=MfsriAiPl5I",
+      "rights_class": "private_only",
+      "first_ingest": false
     }
   ]
 }
