@@ -50,6 +50,7 @@ from .edl import ENGINES, Edl, Event, resolve
 ROOT = Path(__file__).resolve().parent.parent
 
 _TOKEN_RE = re.compile(r"'?[a-z]+(?:'[a-z]+)*'?|\d+")
+_PUNCT_RE = re.compile(r"([,;:.!?…]+)")
 
 
 def tokenize(text: str) -> list[str]:
@@ -71,6 +72,38 @@ def tokenize(text: str) -> list[str]:
     return tokens
 
 
+def tokenize_with_punct(text: str) -> list[tuple[str, str]]:
+    """tokens with the punctuation that follows each, for timing.
+
+    same normalization as tokenize; the timing model wants to know a
+    comma or period sat between two words so it can breathe there.
+    returns [(token, punct_after)] with punct_after the strongest
+    mark in the run ('' when none).
+    """
+    text = text.lower().replace("’", "'").replace("‘", "'")
+    text = text.replace("-", " ").replace("—", " ").replace("–", " ")
+    out: list[tuple[str, str]] = []
+    # walk token matches; punctuation between this match's end and
+    # the next match's start belongs to this token
+    matches = list(_TOKEN_RE.finditer(text))
+    strength = {",": 1, ";": 2, ":": 2, "…": 3, ".": 4, "!": 4, "?": 4}
+    for i, m in enumerate(matches):
+        tok = m.group(0)
+        if tok.endswith("'") and len(tok) > 2:
+            tok = tok.rstrip("'")
+        if not tok:
+            continue
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        puncts = _PUNCT_RE.findall(text[m.end():end])
+        punct = ""
+        for run in puncts:
+            for ch in run:
+                if strength.get(ch, 0) > strength.get(punct, 0):
+                    punct = ch
+        out.append((tok, punct))
+    return out
+
+
 def _apostrophe_key(word: str) -> str:
     return word.replace("'", "")
 
@@ -84,6 +117,8 @@ class Candidate:
     song_id: str
     confidence: float
     duration_s: float
+    rms_db: float | None = None
+    syllable_count: int | None = None
     score: float = 0.0
 
 
@@ -91,6 +126,7 @@ class Candidate:
 class Choice:
     token: str
     candidate: Candidate | None  # None = skipped, not in corpus
+    punct: str = ""  # punctuation after this token in the input
 
 
 def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
@@ -102,7 +138,8 @@ def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
         """select w.id, lower(w.lemma) as lemma, a.name as artist,
                   s.title as song, s.id as song_id,
                   coalesce(w.confidence, 0) as confidence,
-                  coalesce(w.duration_s, w.end_s - w.start_s) as duration_s
+                  coalesce(w.duration_s, w.end_s - w.start_s) as duration_s,
+                  w.rms_db, w.syllable_count
            from word w
            join artist a on a.id = w.artist_id
            join phrase p on p.id = w.phrase_id
@@ -113,7 +150,8 @@ def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
             word_id=r["id"], lemma=r["lemma"], artist=r["artist"],
             song=r["song"], song_id=r["song_id"],
             confidence=float(r["confidence"]),
-            duration_s=float(r["duration_s"])))
+            duration_s=float(r["duration_s"]),
+            rms_db=r["rms_db"], syllable_count=r["syllable_count"]))
     # apostrophe-insensitive aliases: "dont" -> candidates of "don't".
     # only added when the bare form isn't itself a lemma.
     for lemma in list(by_lemma):
@@ -137,16 +175,18 @@ def _duration_penalty(word: str, duration_s: float) -> float:
 
 
 def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
-           seed: int = 0, artist_bias: str | None = None) -> list[Choice]:
+           seed: int = 0, artist_bias: str | None = None,
+           puncts: list[str] | None = None) -> list[Choice]:
     """pick one instance per token; missing words come back as skips."""
     rng = random.Random(seed)
     choices: list[Choice] = []
     prev: Candidate | None = None
     used: set[str] = set()
-    for tok in tokens:
+    for ti, tok in enumerate(tokens):
+        punct = puncts[ti] if puncts and ti < len(puncts) else ""
         cands = by_lemma.get(tok) or by_lemma.get(_apostrophe_key(tok))
         if not cands:
-            choices.append(Choice(tok, None))
+            choices.append(Choice(tok, None, punct))
             continue
         best: Candidate | None = None
         for c in cands:
@@ -167,7 +207,7 @@ def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
                     or (scored.score == best.score
                         and scored.word_id < best.word_id)):
                 best = scored
-        choices.append(Choice(tok, best))
+        choices.append(Choice(tok, best, punct))
         used.add(best.word_id)
         prev = best
     return choices
@@ -176,22 +216,43 @@ def choose(tokens: list[str], by_lemma: dict[str, list[Candidate]],
 def build_edl(text: str, choices: list[Choice], gap_s: float = 0.0,
               engine: str = "rubberband", pitch: float = 0.0,
               pitch_vary: float = 0.0, seed: int = 0,
-              boundary_extend: bool = True) -> Edl:
+              boundary_extend: bool = True,
+              timing: str = "model", speechiness: float = 1.0) -> Edl:
     """programmatic edl: free anchor, sequential, tight by default.
 
-    gap default is 0 — oz heard the proof render's 0.12s gaps as
-    "very spaced out" (dec 12, 2026). pitch_vary adds a deterministic
-    per-word semitone wobble in [-pitch_vary, +pitch_vary].
+    timing="model" (default, oz dec 12 2026): per-join gap predicted
+    by ransom_note.timing so splices land like rapid voice-changing
+    speech; gap_s then acts as an added constant offset.
+    timing="constant": every join exactly gap_s (0 default — oz
+    heard 0.12s constant gaps as "very spaced out").
+    pitch_vary adds a deterministic per-word semitone wobble.
     """
+    from .timing import WordSide, predict_gap
     rng = random.Random(f"pitch:{seed}:{text}")
+    trng = random.Random(f"timing:{seed}:{text}")
+    said = [ch for ch in choices if ch.candidate is not None]
     events = []
-    for ch in choices:
-        if ch.candidate is None:
-            continue  # silently skipped in audio, by design
+    for i, ch in enumerate(said):
         wobble = rng.uniform(-pitch_vary, pitch_vary) if pitch_vary else 0.0
+        if timing == "model" and i > 0:
+            prev = said[i - 1]
+            gap = gap_s + predict_gap(
+                WordSide(prev.token, prev.candidate.duration_s,
+                         prev.candidate.confidence, prev.candidate.rms_db,
+                         prev.candidate.syllable_count,
+                         prev.candidate.artist),
+                WordSide(ch.token, ch.candidate.duration_s,
+                         ch.candidate.confidence, ch.candidate.rms_db,
+                         ch.candidate.syllable_count,
+                         ch.candidate.artist),
+                punct=prev.punct,
+                position_frac=i / max(1, len(said) - 1),
+                speechiness=speechiness, rng=trng)
+        else:
+            gap = gap_s
         events.append(Event(
             source_kind="word", source_id=ch.candidate.word_id,
-            gap_s=gap_s, anchor="free",
+            gap_s=round(gap, 4), anchor="free",
             pitch_semitones=round(pitch + wobble, 3),
             note=f"say: {ch.token}"))
     return Edl(title=f"say: {text}", events=events,
@@ -225,7 +286,16 @@ def main(argv=None) -> int:
                     "silently skipped in audio, listed in the report")
     ap.add_argument("text", nargs="+", help="the sentence to say")
     ap.add_argument("--gap", type=float, default=0.0,
-                    help="seconds between words (default 0, tight)")
+                    help="constant gap seconds; with --timing model "
+                         "(default) it is an offset added to the "
+                         "predicted per-join gap")
+    ap.add_argument("--timing", choices=("model", "constant"),
+                    default="model",
+                    help="model: predicted speech-like gaps (default); "
+                         "constant: every join exactly --gap")
+    ap.add_argument("--speechiness", type=float, default=1.0,
+                    help="scale predicted gaps/pauses (1 = speech, "
+                         "0 = tight sung joins)")
     ap.add_argument("--engine", choices=ENGINES, default="rubberband")
     ap.add_argument("--pitch", type=float, default=0.0,
                     help="global pitch shift, semitones")
@@ -248,13 +318,15 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     text = " ".join(args.text)
-    tokens = tokenize(text)
+    tp = tokenize_with_punct(text)
+    tokens = [t for t, _ in tp]
     if not tokens:
         print("nothing to say: no words in input", file=sys.stderr)
         return 2
     conn = dbmod.connect(args.db)
     choices = choose(tokens, load_candidates(conn), seed=args.seed,
-                     artist_bias=args.artist)
+                     artist_bias=args.artist,
+                     puncts=[p for _, p in tp])
     print(report(choices))
     if not any(ch.candidate for ch in choices):
         print("corpus can't say any of that — nothing rendered")
@@ -267,7 +339,8 @@ def main(argv=None) -> int:
     edl = build_edl(text, choices, gap_s=args.gap, engine=args.engine,
                     pitch=args.pitch, pitch_vary=args.pitch_vary,
                     seed=args.seed,
-                    boundary_extend=not args.no_boundary_extend)
+                    boundary_extend=not args.no_boundary_extend,
+                    timing=args.timing, speechiness=args.speechiness)
     edl = resolve(conn, edl)
     out = args.out or (ROOT / "renders" / f"{edl.hash()}.wav")
     report_path = out.with_suffix(".report.json")

@@ -80,7 +80,8 @@ def passcode_ok(passcode: str) -> bool:
 def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
                  pitch: float = 0.0, pitch_vary: float = 0.0,
                  seed: int = 0, artist: str | None = None,
-                 boundary_extend: bool = True) -> dict:
+                 boundary_extend: bool = True, timing: str = "model",
+                 speechiness: float = 1.0) -> dict:
     """run the say pipeline in-process; returns the api payload.
 
     missing words are silently skipped in the audio (oz's rule) and
@@ -93,18 +94,21 @@ def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
     from ransom_note import dsp
     from ransom_note.edl import ENGINES, resolve
     from ransom_note.render import render, store_edl
-    from ransom_note.say import build_edl, choose, load_candidates, tokenize
+    from ransom_note.say import (build_edl, choose, load_candidates,
+                                tokenize, tokenize_with_punct)
 
     if engine not in ENGINES:
         raise ValueError(f"unknown engine: {engine}")
-    tokens = tokenize(text or "")
+    tp = tokenize_with_punct(text or "")
+    tokens = [t for t, _ in tp]
     if not tokens:
         raise ValueError("nothing to say: no words in input")
     if len(tokens) > 60:
         raise ValueError("too long: 60 words max per render")
     conn = dbmod.connect(ROOT / "ransom.db")
     choices = choose(tokens, load_candidates(conn), seed=seed,
-                     artist_bias=artist or None)
+                     artist_bias=artist or None,
+                     puncts=[p for _, p in tp])
     words = [{
         "token": ch.token,
         "skipped": ch.candidate is None,
@@ -119,7 +123,8 @@ def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
     edl = resolve(conn, build_edl(
         text, choices, gap_s=gap, engine=engine, pitch=pitch,
         pitch_vary=pitch_vary, seed=seed,
-        boundary_extend=boundary_extend))
+        boundary_extend=boundary_extend, timing=timing,
+        speechiness=speechiness))
     out = ROOT / "renders" / f"{edl.hash()}.wav"
     report_path = out.with_suffix(".report.json")
     with _RENDER_LOCK:
@@ -265,6 +270,11 @@ class Handler(BaseHTTPRequestHandler):
                         body.get("pitch_vary") or 0))),
                     seed=int(body.get("seed") or 0),
                     boundary_extend=body.get("boundary_extend") is not False,
+                    timing=("constant" if body.get("timing") == "constant"
+                            else "model"),
+                    speechiness=max(0.0, min(2.0, float(
+                        body.get("speechiness") if body.get("speechiness")
+                        is not None else 1.0))),
                     artist=(str(body["artist"])[:64]
                             if body.get("artist") else None))
             except ValueError as exc:
