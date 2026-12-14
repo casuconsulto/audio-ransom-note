@@ -190,3 +190,34 @@ class TestShellRouting(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestServiceToken(unittest.TestCase):
+    def setUp(self):
+        self._old = server.SERVICE_TOKEN
+        server._SERVICE_HITS.clear()
+
+    def tearDown(self):
+        server.SERVICE_TOKEN = self._old
+        server._SERVICE_HITS.clear()
+
+    def test_disabled_when_unset(self):
+        server.SERVICE_TOKEN = ""
+        self.assertFalse(server.service_token_ok(""))
+        self.assertFalse(server.service_token_ok("anything"))
+        self.assertFalse(server.service_token_ok(None))
+
+    def test_exact_match_only(self):
+        server.SERVICE_TOKEN = "s3cret-token-value"
+        self.assertTrue(server.service_token_ok("s3cret-token-value"))
+        self.assertTrue(server.service_token_ok(" s3cret-token-value "))
+        self.assertFalse(server.service_token_ok("s3cret-token-valuf"))
+        self.assertFalse(server.service_token_ok("s3cret"))
+        self.assertFalse(server.service_token_ok(None))
+
+    def test_rate_limit_window(self):
+        for i in range(server.SERVICE_RATE_LIMIT):
+            self.assertTrue(server.service_rate_ok(now=1000.0 + i * 0.1))
+        self.assertFalse(server.service_rate_ok(now=1005.0))
+        # window slides: hits older than 60s stop counting
+        self.assertTrue(server.service_rate_ok(now=1061.0))

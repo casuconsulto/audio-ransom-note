@@ -22,6 +22,11 @@ env:
                         guest passcode (optional; oz dec 13 2026, one
                         he can give his child without sharing his own)
   RANSOM_PORT           listen port (default 8077, localhost via caddy)
+  RANSOM_SERVICE_TOKEN  shared secret for server-to-server callers
+                        (mu's /ransom command, dec 14 2026). sent as
+                        X-Ransom-Service-Token or Authorization: Bearer.
+                        unset = service auth disabled. browser session
+                        auth is unchanged either way.
 """
 from __future__ import annotations
 
@@ -45,7 +50,10 @@ GUEST_PASSCODE_HASH = os.environ.get(
     "RANSOM_GUEST_PASSCODE_HASH", "").strip().lower()
 GUEST2_PASSCODE_HASH = os.environ.get(
     "RANSOM_GUEST2_PASSCODE_HASH", "").strip().lower()
+SERVICE_TOKEN = os.environ.get("RANSOM_SERVICE_TOKEN", "").strip()
 SESSION_TTL = 30 * 24 * 3600
+_SERVICE_HITS: list[float] = []  # service-token say timestamps, 60s window
+SERVICE_RATE_LIMIT = 30  # renders/min across all service callers
 _RENDER_LOCK = threading.Lock()  # 1gb box: one render at a time
 _LOGIN_FAILS: dict[str, list[float]] = {}
 
@@ -210,6 +218,26 @@ def passcode_ok(passcode: str) -> bool:
         if want:
             ok = hmac.compare_digest(got, want) or ok
     return ok
+
+
+def service_token_ok(presented: str | None) -> bool:
+    """constant-time check of a presented service token. disabled
+    (always False) when RANSOM_SERVICE_TOKEN is unset, so deploying
+    this code before provisioning the secret opens nothing."""
+    if not SERVICE_TOKEN or not presented:
+        return False
+    return hmac.compare_digest(presented.strip(), SERVICE_TOKEN)
+
+
+def service_rate_ok(now: float | None = None) -> bool:
+    """sliding-window cap on service-token renders. the render lock
+    already serializes work on the 1gb box; this bounds queueing."""
+    now = time.time() if now is None else now
+    _SERVICE_HITS[:] = [t for t in _SERVICE_HITS if now - t < 60]
+    if len(_SERVICE_HITS) >= SERVICE_RATE_LIMIT:
+        return False
+    _SERVICE_HITS.append(now)
+    return True
 
 
 def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
@@ -408,7 +436,22 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj).encode(),
                    "application/json", extra)
 
+    def _service_authed(self) -> bool:
+        presented = self.headers.get("X-Ransom-Service-Token")
+        if not presented:
+            auth = self.headers.get("Authorization") or ""
+            if auth.lower().startswith("bearer "):
+                presented = auth[7:]
+        return service_token_ok(presented)
+
     def _authed(self) -> bool:
+        # session, or service token (mu). /api/flag stays session-only
+        # via _session_authed: the bot renders, it does not curate.
+        if self._service_authed():
+            return True
+        return self._session_authed()
+
+    def _session_authed(self) -> bool:
         for part in (self.headers.get("Cookie") or "").split(";"):
             part = part.strip()
             if part.startswith("ransom-session="):
@@ -499,6 +542,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/say":
             if not self._authed():
                 return self._json(401, {"error": "passcode required"})
+            if self._service_authed() and not service_rate_ok():
+                return self._json(429, {"error": "service rate limit"})
             try:
                 payload = say_sentence(
                     text=str(body.get("text") or "")[:500],
@@ -524,7 +569,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(500, {"error": "render failed"})
             return self._json(200, payload)
         if path == "/api/flag":
-            if not self._authed():
+            if not self._session_authed():
                 return self._json(401, {"error": "passcode required"})
             try:
                 payload = flag_word(str(body.get("word_id") or ""),

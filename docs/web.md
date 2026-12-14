@@ -134,3 +134,18 @@ against it. shape:
   corpus symlink resolution; sync pulls box flags back and merges
   (union by row id) into the vm copy for cli ranking + backup.
   see ransom_note/flags.py.
+
+## service token (mu /ransom, dec 14 2026)
+
+server-to-server callers (mu, the gigglebitch discord bot) cannot hold
+a browser session, so `/api/say`, `/api/coverage`, `/api/corpus`, and
+`/renders/*.wav` also accept a shared secret: header
+`X-Ransom-Service-Token` (or `Authorization: Bearer`), compared
+constant-time against `RANSOM_SERVICE_TOKEN` in the service env
+(mode 600, value never in git/logs). unset env = service auth
+disabled, deploying the code alone opens nothing. browser session
+auth is unchanged. `/api/flag` stays session-only — the bot renders,
+it does not curate. service renders are rate-capped at 30/min
+(sliding window, 429 past it) on top of the one-render-at-a-time
+lock. rotate by changing the env value on both boxes and restarting
+both services.
