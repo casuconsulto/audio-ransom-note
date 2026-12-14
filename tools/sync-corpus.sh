@@ -35,7 +35,12 @@ PY
 fi
 rm -f "$boxflags"
 
-rsync -az -e "$SSH" blobs/ "$DEST/blobs/"
+# --delete: vm blob store is canonical; without it migrated-away wav
+# stems (dec 14 2026 mp3 storage) would linger on the box forever and
+# the 24gb disk fills. order still blobs-then-db, so the service never
+# sees a db pointing at a blob that has not arrived; a deleted blob is
+# one the incoming db no longer references.
+rsync -az --delete -e "$SSH" blobs/ "$DEST/blobs/"
 
 snap="$(mktemp /tmp/ransom-db-snap.XXXXXX.db)"
 trap 'rm -f "$snap"' EXIT
