@@ -14,15 +14,17 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 import urllib.request
 from pathlib import Path
 
-from .analyze import WavAudio, energy_class
+from .analyze import StemAudio, energy_class
 from .blobs import BlobStore
 from .db import init_db, now_iso
+from .dsp import STEM_MP3_BITRATE, encode_mp3
 from .ids import new_ulid
 from .segment import PHRASE_HANDLE_S, WORD_HANDLE_S, handles, segment_phrases, syllable_estimate
 
@@ -84,6 +86,37 @@ class Ingest:
         return self.conn.execute(
             "select * from stem where song_id=? and kind=? order by created_at desc",
             (song_id, kind)).fetchone()
+
+    def stem_path(self, stem) -> Path:
+        """blob path for a stem row, whatever container it is stored as
+        (mp3 stems since dec 14 2026; older wav stems still resolve)."""
+        row = self.conn.execute("select ext from blob where sha256=?",
+                                (stem["blob_sha256"],)).fetchone()
+        if row is not None:
+            return self.blobs.path_for(stem["blob_sha256"], row["ext"])
+        return next(self.blobs.root.glob(stem["blob_sha256"] + ".*"))
+
+    def add_stem_blob(self, song_id: str, kind: str, sha: str,
+                      separation: dict | None) -> str:
+        """stem row pointing at an existing blob (separation:none vocal
+        stem IS the mix blob — no second copy of the same audio)."""
+        existing = self.conn.execute(
+            "select id from stem where song_id=? and kind=? and blob_sha256=?",
+            (song_id, kind, sha)).fetchone()
+        if existing:
+            return existing["id"]
+        row = self.conn.execute("select ext from blob where sha256=?",
+                                (sha,)).fetchone()
+        info = probe(self.blobs.path_for(sha, row["ext"])) if row else {}
+        stem_id = new_ulid()
+        self.conn.execute(
+            "insert into stem values (?,?,?,?,?,?,?,?,?,?,?)",
+            (stem_id, song_id, kind, sha, info.get("sample_rate"),
+             info.get("channels"), info.get("duration_s"),
+             json.dumps(separation) if separation else None, 0.0,
+             now_iso(), "ingest"))
+        self.conn.commit()
+        return stem_id
 
     def add_blob(self, path: Path, ext: str) -> tuple[str, Path]:
         sha, dest, existed = self.blobs.put_file(path, ext)
@@ -160,25 +193,17 @@ class Ingest:
     def separate(self, entry: dict) -> dict:
         song = self.song_row(entry["external_id"])
         mix = self.stem_row(song["id"], "mix")
-        mix_path = self.blobs.path_for(mix["blob_sha256"], "mp3")
-        if not mix_path.exists():  # ext may differ; find by hash
-            mix_path = next(self.blobs.root.glob(mix["blob_sha256"] + ".*"))
+        mix_path = self.stem_path(mix)
         if entry.get("separation") == "none":
             # spoken word (oz dec 13 2026): source is already a clean
-            # vocal; demucs would only add artifacts. vocal stem =
-            # decoded source, no instrumental stem.
-            out = self.work / "noseparation" / entry["external_id"].replace(":", "_")
-            out.mkdir(parents=True, exist_ok=True)
-            vocal_wav = out / "vocals.wav"
-            proc = subprocess.run(
-                ["ffmpeg", "-y", "-v", "error", "-i", str(mix_path),
-                 "-vn", str(vocal_wav)], capture_output=True, text=True)
-            if proc.returncode != 0 or not vocal_wav.exists():
-                raise RuntimeError(f"decode failed: {proc.stderr[-2000:]}")
+            # vocal; demucs would only add artifacts. dec 14 2026 (oz):
+            # the vocal stem is the mix blob itself, not a decoded wav
+            # copy of it — same compressed audio, stored once.
             sep = {"method": "none",
-                   "reason": "spoken word, source is clean vocal"}
-            self.add_stem(song["id"], "vocal", vocal_wav, "wav", sep)
-            return {"vocal_blob": self.stem_row(song["id"], "vocal")["blob_sha256"],
+                   "reason": "spoken word, source is clean vocal",
+                   "storage": "mix-blob"}
+            self.add_stem_blob(song["id"], "vocal", mix["blob_sha256"], sep)
+            return {"vocal_blob": mix["blob_sha256"],
                     "separation": "none"}
         out = self.work / "demucs" / entry["external_id"].replace(":", "_")
         out.mkdir(parents=True, exist_ok=True)
@@ -190,15 +215,24 @@ class Ingest:
         found = {p.name: p for p in out.rglob("*.wav")}
         if "vocals.wav" not in found or "no_vocals.wav" not in found:
             raise RuntimeError(f"demucs output missing stems: {list(found)}")
-        sep = {"method": "demucs", "model": "htdemucs", "two_stems": "vocals"}
-        self.add_stem(song["id"], "vocal", found["vocals.wav"], "wav", sep)
-        self.add_stem(song["id"], "instrumental", found["no_vocals.wav"], "wav", sep)
+        # stems stored as 128kbps mp3 (oz dec 14 2026): the mix they
+        # came from is already a compressed stream; wav stems were
+        # ~11x the bytes for no information the source had.
+        sep = {"method": "demucs", "model": "htdemucs", "two_stems": "vocals",
+               "storage": f"mp3-{STEM_MP3_BITRATE}"}
+        for kind, name in (("vocal", "vocals.wav"),
+                           ("instrumental", "no_vocals.wav")):
+            mp3 = encode_mp3(found[name], out / f"{kind}.mp3")
+            self.add_stem(song["id"], kind, mp3, "mp3", sep)
+        # work copies are redundant once stems are in the blob store;
+        # leaving them doubled the wav bill on disk (8.6gb by dec 14)
+        shutil.rmtree(out, ignore_errors=True)
         return {"vocal_blob": self.stem_row(song["id"], "vocal")["blob_sha256"]}
 
     def transcribe(self, entry: dict) -> dict:
         song = self.song_row(entry["external_id"])
         vocal = self.stem_row(song["id"], "vocal")
-        vocal_path = self.blobs.path_for(vocal["blob_sha256"], "wav")
+        vocal_path = self.stem_path(vocal)  # mp3 stem; worker ffmpeg-decodes
         out = self.work / f"{entry['external_id'].replace(':', '_')}.transcript.json"
         worker = Path(__file__).parent / "_transcribe_worker.py"
         proc = subprocess.run([str(WHISPER_PYTHON), str(worker), str(vocal_path),
@@ -215,7 +249,7 @@ class Ingest:
         vocal = self.stem_row(song["id"], "vocal")
         transcript = self.work / f"{entry['external_id'].replace(':', '_')}.transcript.json"
         data = json.loads(transcript.read_text())
-        audio = WavAudio(self.blobs.path_for(vocal["blob_sha256"], "wav"))
+        audio = StemAudio(self.stem_path(vocal))
         phrases = segment_phrases(data["words"])
         # idempotent re-run: replace this stem's phrases/words from ingest
         old = [r["id"] for r in self.conn.execute(

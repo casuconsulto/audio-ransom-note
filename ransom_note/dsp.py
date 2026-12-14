@@ -1,7 +1,9 @@
 """dsp primitives + stretch/pitch engines (spec §8).
 
 audio is float32 numpy, shape (samples, channels), at the render sample
-rate. decoding any blob goes through ffmpeg (mp3 mixes, wav stems) —
+rate. decoding any blob goes through ffmpeg (mp3 mixes and stems;
+128kbps mp3 stem storage since dec 14 2026, oz's call — the source
+is already a compressed stream) —
 no soundfile/librosa dependency: neither is installed on this vm
 (checked dec 12, 2026: system python has numpy/scipy/yaml; whisperx
 venv has soundfile but no librosa; nothing has pyrubberband).
@@ -44,6 +46,23 @@ def decode(path: Path, sr: int, start_s: float = 0.0,
     out = subprocess.run(cmd, capture_output=True, check=True).stdout
     x = np.frombuffer(out, dtype=np.float32)
     return x.reshape(-1, 2).copy()
+
+
+STEM_MP3_BITRATE = "128k"  # oz dec 14 2026: 128kbps is fine for stems
+
+
+def encode_mp3(src: Path, dst: Path, bitrate: str = STEM_MP3_BITRATE) -> Path:
+    """encode an audio file to mp3 (libmp3lame, gapless metadata on by
+    default — ffmpeg decode trims encoder delay/padding, verified
+    sample-exact on an impulse test dec 14 2026, so second-based word
+    offsets do not shift)."""
+    proc = subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(src),
+         "-vn", "-codec:a", "libmp3lame", "-b:a", bitrate, str(dst)],
+        capture_output=True, text=True)
+    if proc.returncode != 0 or not Path(dst).exists():
+        raise RuntimeError(f"mp3 encode failed for {src}: {proc.stderr[-1000:]}")
+    return Path(dst)
 
 
 def write_wav(path: Path, x: np.ndarray, sr: int) -> None:
