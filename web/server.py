@@ -474,6 +474,31 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, shell_bytes(mode),
                               "text/html; charset=utf-8",
                               {"Cache-Control": "no-cache"})
+        if path.startswith("/assets/"):
+            # vendored themes css + fonts (dec 16 2026 fonts
+            # everywhere): static, public like the shell, css and
+            # woff2 only, no traversal out of web/assets. preview
+            # mode serves the preview instance's copy, same as the
+            # shell/og, so canonical preview never mixes builds.
+            rel = path[len("/assets/"):]
+            if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(css|woff2)",
+                                rel) or ".." in rel.split("/"):
+                return self._json(404, {"error": "not found"})
+            ctype = ("text/css; charset=utf-8"
+                     if rel.endswith(".css") else "font/woff2")
+            cache = ("public, max-age=3600, must-revalidate"
+                     if rel.endswith(".css")
+                     else "public, max-age=86400")
+            body = None
+            if self._env()[0] == "preview":
+                body = preview_asset(path)
+            if body is None:
+                f = WEB / "assets" / rel
+                if not f.is_file():
+                    return self._json(404, {"error": "not found"})
+                body = f.read_bytes()
+            return self._send(200, body, ctype,
+                              {"Cache-Control": cache})
         if path == "/og-image.png":
             body = None
             if self._env()[0] == "preview":
