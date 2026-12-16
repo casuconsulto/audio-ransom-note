@@ -43,10 +43,34 @@ QUEUE_PATH = ROOT / "work" / "shuffled-queue.json"
 LOCK_PATH = ROOT / "work" / "shuffled-queue.lock"
 OUT = ROOT / "work" / "v2"
 YTDLP = "/home/hatch/workspace/venvs/ytdlp/bin/yt-dlp"
-WALL_MARKERS = ("403", "sign in to confirm", "not a bot", "rate-limit", "429")
+WALL_MARKERS = ("403", "sign in to confirm you're not a bot", "not a bot",
+                "rate-limit", "429")
+# permanent without cookies/intervention — retrying never helps (oz dec 15:
+# "evidently they're not transient"; probe found age-gates in the failed set)
+PERMANENT_MARKERS = ("sign in to confirm your age", "age-restricted",
+                     "private video", "video unavailable", "has been removed",
+                     "copyright", "account associated with this video has been terminated")
 SEED = 20261214
-WALL_DEFER_S = 1800
+# transient classes (wall, acquire-fail) get their own counters + exponential
+# backoff and never burn the genuine-attempt budget; ingest errors keep 3
+TRANSIENT_CAP = 10
+BACKOFF_S = (1800, 7200, 21600)  # 30m -> 2h -> 6h, then 6h
+ACQUIRE_BACKOFF_S = (600, 1800, 7200, 21600)
 IDLE_EXIT_S = 3 * 3600
+
+
+def classify_acquire_error(err):
+    """yt-dlp stderr/stdout (lowercased) -> 'permanent'|'wall'|'fail'."""
+    if any(m in err for m in PERMANENT_MARKERS):
+        return "permanent"
+    if any(m in err for m in WALL_MARKERS):
+        return "wall"
+    return "fail"
+
+
+def backoff_s(schedule, n):
+    """defer seconds for the n-th (1-based) transient failure."""
+    return schedule[min(n - 1, len(schedule) - 1)]
 
 
 def interleave(items, seed):
@@ -163,10 +187,11 @@ def audio_dest(t):
 
 
 def acquire(t):
-    """download one track if missing. returns 'ok'|'wall'|'fail'."""
+    """download one track if missing.
+    returns ('ok'|'wall'|'fail'|'permanent', error_tail)."""
     dest = audio_dest(t)
     if dest.exists() and dest.stat().st_size > 100_000:
-        return "ok"
+        return "ok", ""
     OUT.mkdir(parents=True, exist_ok=True)
     section = t.get("acquire_section")
     cache_id = t["permalink_url"].split("v=")[-1].split("&")[0]
@@ -183,7 +208,7 @@ def acquire(t):
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
         except subprocess.TimeoutExpired:
-            return "fail"
+            return "fail", "yt-dlp timeout"
         time.sleep(5)
     if r.returncode == 0 and section and raw.exists():
         start, _, end = section.lstrip("*").partition("-")
@@ -192,11 +217,12 @@ def acquire(t):
              "-i", str(raw), "-c", "copy", str(dest)],
             capture_output=True, text=True, timeout=300)
         if trim.returncode != 0:
-            return "fail"
+            return "fail", f"ffmpeg trim: {(trim.stderr or '')[-200:]}"
     if r.returncode == 0 and dest.exists() and dest.stat().st_size > 100_000:
-        return "ok"
+        return "ok", ""
     err = ((r.stderr or "") + (r.stdout or "")).lower()
-    return "wall" if any(m in err for m in WALL_MARKERS) else "fail"
+    tail = [l for l in err.splitlines() if "error" in l]
+    return classify_acquire_error(err), (tail[-1][:300] if tail else err[-300:])
 
 
 def foreign_ingest_alive():
@@ -255,32 +281,43 @@ def main():
             print("waiting for foreign ingest to clear", flush=True)
             time.sleep(60)
         item = pending[0]
-        item["attempts"] += 1
         print(f"== {item['artist']} - {item['title']} "
-              f"({item['external_id']}, attempt {item['attempts']})", flush=True)
+              f"({item['external_id']}, attempt {item['attempts'] + 1})", flush=True)
         t = track_entry(item)
         if t is None:
             item["status"] = "failed"
+            item["fail_reason"] = "not in manifest"
             save_queue(q)
             continue
-        acq = acquire(t)
-        if acq == "wall":
-            item["status"] = "deferred"
-            item["defer_until"] = time.time() + WALL_DEFER_S
+        acq, acq_err = acquire(t)
+        if acq == "permanent":
+            item["status"] = "failed"
+            item["fail_reason"] = acq_err
+            save_queue(q)
+            print(f"acquire permanent — failed, no retry: {acq_err}", flush=True)
+            continue
+        if acq in ("wall", "fail"):
+            # transient: own counter + backoff, genuine attempts untouched
+            key = "wall_attempts" if acq == "wall" else "acquire_attempts"
+            item[key] = item.get(key, 0) + 1
+            if item[key] >= TRANSIENT_CAP:
+                item["status"] = "failed"
+                item["fail_reason"] = f"{acq} x{item[key]}: {acq_err}"
+                print(f"acquire {acq} cap reached — failed: {acq_err}", flush=True)
+            else:
+                defer = backoff_s(BACKOFF_S if acq == "wall"
+                                  else ACQUIRE_BACKOFF_S, item[key])
+                item["status"] = "deferred"
+                item["defer_until"] = time.time() + defer
+                item["last_error"] = acq_err
+                print(f"acquire {acq} #{item[key]} — deferred {defer // 60}min: "
+                      f"{acq_err}", flush=True)
             # move to back of pending so others proceed
             q["items"].remove(item)
             q["items"].append(item)
             save_queue(q)
-            print("youtube wall — deferred 30min, next track", flush=True)
             continue
-        if acq != "ok":
-            item["status"] = "deferred" if item["attempts"] < 3 else "failed"
-            item["defer_until"] = time.time() + 600
-            q["items"].remove(item)
-            q["items"].append(item)
-            save_queue(q)
-            print(f"acquire {acq} — deferred", flush=True)
-            continue
+        item["attempts"] += 1
         r = subprocess.run(
             [sys.executable, "-u", "-m", "ransom_note.ingest",
              "--manifest", item["manifest"], "--track", item["external_id"]],
@@ -294,6 +331,7 @@ def main():
             q["items"].append(item)
         else:
             item["status"] = "failed"
+            item["fail_reason"] = f"ingest rc={r.returncode} x{item['attempts']}"
         save_queue(q)
         subprocess.run(["bash", "tools/sync-corpus.sh"], cwd=ROOT)
         print(f"health {health()}", flush=True)

@@ -4,7 +4,8 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
-from shuffled_queue import interleave  # noqa: E402
+from shuffled_queue import (  # noqa: E402
+    ACQUIRE_BACKOFF_S, BACKOFF_S, backoff_s, classify_acquire_error, interleave)
 
 
 def items(spec):
@@ -40,6 +41,35 @@ class TestInterleave(unittest.TestCase):
         # proportional would be ~24 exurb1a of 30; sqrt weighting far less
         self.assertLess(first30["exurb1a"], 18)
         self.assertGreaterEqual(len(first30), 4)
+
+
+class TestAcquireClassification(unittest.TestCase):
+    def test_age_gate_is_permanent_not_wall(self):
+        # dec 15 probe: h3h3 vape nation; old "sign in to confirm" marker
+        # lumped this in with the bot wall
+        err = "error: [youtube] dkm8hteeh6m: sign in to confirm your age."
+        self.assertEqual(classify_acquire_error(err), "permanent")
+
+    def test_bot_wall_is_wall(self):
+        err = "error: sign in to confirm you're not a bot"
+        self.assertEqual(classify_acquire_error(err), "wall")
+        self.assertEqual(classify_acquire_error("http error 403: forbidden"),
+                         "wall")
+
+    def test_private_and_removed_are_permanent(self):
+        self.assertEqual(classify_acquire_error("error: private video"),
+                         "permanent")
+        self.assertEqual(classify_acquire_error("error: video unavailable"),
+                         "permanent")
+
+    def test_unknown_is_fail(self):
+        self.assertEqual(classify_acquire_error("error: unable to download"),
+                         "fail")
+
+    def test_backoff_escalates_and_caps(self):
+        self.assertEqual([backoff_s(BACKOFF_S, n) for n in (1, 2, 3, 9)],
+                         [1800, 7200, 21600, 21600])
+        self.assertEqual(backoff_s(ACQUIRE_BACKOFF_S, 1), 600)
 
 
 if __name__ == "__main__":
