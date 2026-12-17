@@ -9,8 +9,35 @@ faster-whisper's own decode path (PyAV) is version-incompatible in this venv
 (av.open metadata_errors), a known trap from the lyric-video work.
 """
 import json
+import os
 import subprocess
 import sys
+from pathlib import Path
+
+
+def resolve_model(model_name: str) -> str:
+    """model name -> local hf snapshot dir, bypassing hub cache resolution.
+
+    dec 16 2026: hub lookup under HF_HUB_OFFLINE intermittently raised
+    LocalEntryNotFoundError for a complete cached snapshot, terminally
+    failing a track. a direct path never touches the hub. falls back to
+    the bare name (loud offline error) when no snapshot is on disk.
+    """
+    if Path(model_name).is_dir():
+        return model_name
+    hub = Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub"
+    repo = hub / f"models--Systran--faster-whisper-{model_name}"
+    snapshots = repo / "snapshots"
+    if snapshots.is_dir():
+        ref = repo / "refs" / "main"
+        if ref.is_file():
+            pinned = snapshots / ref.read_text().strip()
+            if (pinned / "model.bin").is_file():
+                return str(pinned)
+        for snap in sorted(snapshots.iterdir()):
+            if (snap / "model.bin").is_file():
+                return str(snap)
+    return model_name
 
 
 def decode_16k_mono(path: str):
@@ -27,7 +54,7 @@ def main() -> None:
     wav, out = sys.argv[1], sys.argv[2]
     model_name = sys.argv[3] if len(sys.argv) > 3 else "small"
     from faster_whisper import WhisperModel
-    model = WhisperModel(model_name, device="cpu", compute_type="int8")
+    model = WhisperModel(resolve_model(model_name), device="cpu", compute_type="int8")
     audio = decode_16k_mono(wav)
     segments, info = model.transcribe(
         audio, language="en", word_timestamps=True, vad_filter=False,

@@ -123,9 +123,11 @@ class TestEnvOverride(unittest.TestCase):
                      "corpus db/blobs not present")
 class TestSayCoverage(unittest.TestCase):
     def test_say_skips_missing(self):
+        # nonsense token, not a real word: 'refrigerator' was the fixture
+        # until it entered the corpus dec 16 2026 and the test went stale
         payload = server.say_sentence(
-            "the refrigerator is full of money")
-        self.assertIn("refrigerator", payload["skipped"])
+            "the xyzzyplugh is full of money")
+        self.assertIn("xyzzyplugh", payload["skipped"])
         self.assertTrue(payload["audio_url"].startswith("/renders/"))
         self.assertGreater(payload["duration_s"], 0)
         self.assertLess(payload["coverage_pct"], 100)
