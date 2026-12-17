@@ -17,7 +17,9 @@ selection rules inside a cell:
 - soul / r&b: Aretha Franklin, Marvin Gaye, Al Green
 - classic country: Johnny Cash, Dolly Parton, Hank Williams
 - folk / singer-songwriter: Bob Dylan, Joni Mitchell, Leonard Cohen
-- rock: Freddie Mercury (Queen), Robert Plant (Led Zeppelin), David Bowie
+- rock: Freddie Mercury (Queen), Robert Plant (Led Zeppelin), David Bowie;
+  Tom Waits, Rain Dogs era (oz, dec 12 2026 — addendum after first wave
+  started; gravel voice, diction will be the question)
 - punk: Joe Strummer (The Clash), Kathleen Hanna (Bikini Kill), Iggy Pop
 - metal: Bruce Dickinson (Iron Maiden), Rob Halford (Judas Priest), Ronnie James Dio
 - blues: Muddy Waters, Howlin' Wolf, Etta James
