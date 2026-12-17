@@ -22,8 +22,19 @@ cd "$(dirname "$0")/.."
 SSH="ssh -i /home/hatch/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ProxyCommand=none -p 22"
 DEST="tacitus@cloud.casuconsulto.click:/srv/projects/ransom"
 
+# temp files under work/tmp, never /tmp: vm /tmp is a 512M tmpfs
+# shared with other work, and sqlite merge/snapshot temp files there
+# hit "database or disk is full" dec 16 2026 ~22:08 cst while both
+# real disks had room. TMPDIR exported so sqlite/python temp files
+# (journals, sort spills) land here too.
+mkdir -p work/tmp
+export TMPDIR="$PWD/work/tmp"
+boxflags=""
+snap=""
+trap 'rm -f "$boxflags" "$snap"' EXIT
+
 # pull box flags first (best effort: absent until first flag)
-boxflags="$(mktemp /tmp/ransom-box-flags.XXXXXX.db)"
+boxflags="$(mktemp work/tmp/ransom-box-flags.XXXXXX.db)"
 if rsync -az -e "$SSH" "$DEST/flags.db" "$boxflags" 2>/dev/null; then
   python3 - "$boxflags" <<'PY'
 import sys
@@ -33,7 +44,7 @@ added = merge_flags(Path(sys.argv[1]), Path("flags.db"))
 print(f"flags merge: +{added} from box")
 PY
 fi
-rm -f "$boxflags"
+rm -f "$boxflags"; boxflags=""
 
 # --delete: vm blob store is canonical; without it migrated-away wav
 # stems (dec 14 2026 mp3 storage) would linger on the box forever and
@@ -42,8 +53,7 @@ rm -f "$boxflags"
 # one the incoming db no longer references.
 rsync -az --delete -e "$SSH" blobs/ "$DEST/blobs/"
 
-snap="$(mktemp /tmp/ransom-db-snap.XXXXXX.db)"
-trap 'rm -f "$snap"' EXIT
+snap="$(mktemp work/tmp/ransom-db-snap.XXXXXX.db)"
 python3 - "$snap" <<'PY'
 import sqlite3, sys
 src = sqlite3.connect("file:ransom.db?mode=ro", uri=True)
