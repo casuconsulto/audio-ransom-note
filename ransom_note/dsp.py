@@ -36,10 +36,20 @@ def decode(path: Path, sr: int, start_s: float = 0.0,
     """decode (a window of) an audio file to float32 stereo at sr.
 
     -ss before -i is fast but sample-inaccurate on mp3; accuracy matters
-    for extraction, so seek after decode when a start is given."""
-    cmd = ["ffmpeg", "-v", "error", "-i", str(path)]
-    if start_s:
-        cmd += ["-ss", f"{start_s:.6f}"]
+    for extraction, so seek after decode when a start is given. but
+    accurate-seek-only decodes the whole stem from 0 to the word —
+    seconds per word on the 1gb box, 30s for a 9-word sentence
+    (dec 18 2026). compromise: coarse input seek to 2s before the
+    window (mp3 frame error is ~26ms, well inside the margin),
+    then accurate output seek for the remaining 2s."""
+    cmd = ["ffmpeg", "-v", "error"]
+    if start_s > 2.0:
+        cmd += ["-ss", f"{start_s - 2.0:.6f}", "-i", str(path),
+                "-ss", "2.000000"]
+    else:
+        cmd += ["-i", str(path)]
+        if start_s:
+            cmd += ["-ss", f"{start_s:.6f}"]
     if duration_s:
         cmd += ["-t", f"{duration_s:.6f}"]
     cmd += ["-ac", "2", "-ar", str(sr), "-f", "f32le", "-"]

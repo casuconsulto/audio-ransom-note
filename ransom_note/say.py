@@ -303,25 +303,105 @@ def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
     return _group_candidates(conn.execute(_CANDIDATE_SELECT).fetchall())
 
 
+def _base_score_sql(token: str) -> str:
+    """choose()'s context-free score as sql: confidence minus
+    duration-sanity penalty (mirrors _duration_penalty). ranking
+    in sql so the shortlist limit keeps the right instances."""
+    expected = 0.10 + 0.055 * len(_apostrophe_key(token))
+    dur = "coalesce(w.duration_s, w.end_s - w.start_s)"
+    ratio = f"({dur} / {expected:.4f})"
+    return (f"(coalesce(w.confidence, 0) - case"
+            f" when {dur} <= 0 then 2.0"
+            f" when {ratio} < 0.65 then 0.85 * abs(ln({ratio} / 0.65))"
+            f" when {ratio} > 1.6 then 0.4 * ln({ratio} / 1.6)"
+            f" else 0.0 end)")
+
+
 def load_candidates_for(conn: sqlite3.Connection,
-                        tokens: list[str]) -> dict[str, list[Candidate]]:
-    """candidates for just these tokens (indexed lemma lookup),
-    same grouping/aliases as load_candidates. lemmas are stored
-    lowercase (verified corpus-wide dec 18 2026); tokens arrive
-    normalized lowercase from tokenize/parse_input. the bare-form
-    arm catches "dont" -> "don't" via idx_word_lemma_bare."""
-    wanted = sorted({t for t in tokens if t})
-    if not wanted:
+                        tokens: list[str],
+                        params: list | None = None,
+                        artist_bias: str | None = None,
+                        wrong_ids: set | None = None,
+                        ) -> dict[str, list[Candidate]]:
+    """shortlist per token, ranked+limited in sql (oz dec 18 2026:
+    "if you say the, you don't need all of the the's — one the for
+    each the in the thing, tops"; no object cache, cache what you
+    need and work with that).
+
+    per distinct token: top-k by base score (confidence - duration
+    penalty), k occurrence-scaled, tens not thousands — enough for
+    choose()'s context scoring (same-song/reuse/seed/artist-bias
+    adjustments total <=0.82, so we keep everything within 0.9 of
+    the best base score, floor 32, cap 128). quality-floor
+    instances rank first when any exist (floor in sql, mirrors
+    _clears_quality_floor); flagged-wrong rank last. artist pin
+    (word param) and artist bias get their own filtered shortlists
+    unioned in, so a pin never starves behind the global top-k.
+    lemmas stored lowercase; bare arm catches "dont" -> "don't"."""
+    from collections import Counter
+    counts = Counter(t for t in tokens if t)
+    if not counts:
         return {}
-    bare = sorted({_apostrophe_key(t) for t in wanted})
     conn.row_factory = sqlite3.Row
-    rows = conn.execute(
-        _CANDIDATE_SELECT
-        + f" and (w.lemma in ({','.join('?' * len(wanted))})"
-        + f" or replace(w.lemma, '''', '')"
-        + f" in ({','.join('?' * len(bare))}))",
-        (*wanted, *bare)).fetchall()
-    return _group_candidates(rows)
+    by_lemma: dict[str, list[Candidate]] = {}
+    wrong_ids = wrong_ids or set()
+    for token, occ in counts.items():
+        k = min(128, max(32, occ * 16))
+        pins = {p.artist for i, p in enumerate(params or [])
+                if p is not None and p.artist
+                and i < len(tokens) and tokens[i] == token}
+        queries: list[tuple[str | None, int]] = [(None, k)]
+        queries += [(pin, k) for pin in sorted(pins)]
+        if artist_bias:
+            queries.append((artist_bias, k))
+        seen: dict[str, Candidate] = {}
+        for artist, limit in queries:
+            expected = 0.10 + 0.055 * len(_apostrophe_key(token))
+            dur = "coalesce(w.duration_s, w.end_s - w.start_s)"
+            floor = (f"(coalesce(w.confidence, 0) >= 0.45"
+                     f" and {dur} >= {max(0.10, 0.40 * expected):.4f}"
+                     f" and {dur} <= {max(1.2, 4.0 * expected):.4f})")
+            sql = (_CANDIDATE_SELECT
+                   + " and (w.lemma = ?"
+                   + " or replace(w.lemma, '''', '') = ?)")
+            args: list = [token, _apostrophe_key(token)]
+            if artist:
+                sql += " and lower(a.name) = lower(?)"
+                args.append(artist)
+            wrong_case = ""
+            if wrong_ids:
+                marks = ",".join("?" * len(wrong_ids))
+                wrong_case = f"(w.id in ({marks})) asc, "
+                args += sorted(wrong_ids)
+            sql += (f" order by {wrong_case}{floor} desc,"
+                    f" {_base_score_sql(token)} desc, w.id asc"
+                    f" limit ?")
+            args.append(limit)
+            for r in conn.execute(sql, args).fetchall():
+                cand = Candidate(
+                    word_id=r["id"], lemma=r["lemma"],
+                    artist=r["artist"], song=r["song"],
+                    song_id=r["song_id"],
+                    confidence=float(r["confidence"]),
+                    duration_s=float(r["duration_s"]),
+                    rms_db=r["rms_db"],
+                    syllable_count=r["syllable_count"])
+                seen.setdefault(cand.word_id, cand)
+        if seen:
+            cands = list(seen.values())
+            # trim to choose()'s reachable band, floor 32
+            scored = sorted(
+                cands,
+                key=lambda c: -(c.confidence
+                                - _duration_penalty(token,
+                                                    c.duration_s)))
+            best = (scored[0].confidence
+                    - _duration_penalty(token, scored[0].duration_s))
+            keep = [c for c in scored
+                    if c.confidence - _duration_penalty(
+                        token, c.duration_s) >= best - 0.9]
+            by_lemma[token] = keep if len(keep) >= 32 else scored[:32]
+    return by_lemma
 
 
 def _expected_duration(word: str) -> float:

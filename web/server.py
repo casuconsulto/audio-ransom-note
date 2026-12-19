@@ -61,12 +61,8 @@ _RENDER_LOCK = threading.Lock()  # 1gb box: one render at a time
 # starved behind the GIL). queueing here is bounded by the
 # service rate limit + bot timeout, and each say is now seconds.
 _SAY_LOCK = threading.Lock()
-# per-token candidate cache, invalidated by db mtime (corpus sync
-# swaps ransom.db atomically). bounded; candidates are shared
-# read-only (choose copies before scoring).
-_CAND_CACHE: dict = {"mtime_ns": None, "by_token": {}}
-_CAND_CACHE_LOCK = threading.Lock()
-_CAND_CACHE_MAX = 512
+# no candidate cache (oz dec 18 2026: cache what you need,
+# work with that) — sql shortlist per token, tens of objects.
 _LOGIN_FAILS: dict[str, list[float]] = {}
 
 
@@ -252,35 +248,6 @@ def service_rate_ok(now: float | None = None) -> bool:
     return True
 
 
-def _candidates_for(conn, tokens: list[str]) -> dict:
-    """targeted candidate lookup with mtime-invalidated cache."""
-    import sys
-    sys.path.insert(0, str(ROOT))
-    from ransom_note.say import load_candidates_for
-    try:
-        mtime_ns = (ROOT / "ransom.db").stat().st_mtime_ns
-    except OSError:
-        mtime_ns = None
-    with _CAND_CACHE_LOCK:
-        if _CAND_CACHE["mtime_ns"] != mtime_ns:
-            _CAND_CACHE.update(mtime_ns=mtime_ns, by_token={})
-        by_token = _CAND_CACHE["by_token"]
-        missing = [t for t in dict.fromkeys(tokens) if t not in by_token]
-    if missing:
-        loaded = load_candidates_for(conn, missing)
-        with _CAND_CACHE_LOCK:
-            if _CAND_CACHE["mtime_ns"] == mtime_ns:
-                if len(by_token) + len(missing) > _CAND_CACHE_MAX:
-                    by_token.clear()
-                for t in missing:
-                    # store the alias-resolved list choose() expects:
-                    # exact token, else apostrophe-bare form
-                    by_token[t] = (loaded.get(t)
-                                   or loaded.get(t.replace("'", "")))
-    return {t: by_token.get(t) for t in dict.fromkeys(tokens)
-            if by_token.get(t)}
-
-
 def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
                  pitch: float = 0.0, pitch_vary: float = 0.0,
                  seed: int = 0, artist: str | None = None,
@@ -336,11 +303,19 @@ def _say_with_conn(conn, text, tokens, parsed, gap, engine, pitch,
                    pitch_vary, seed, artist, boundary_extend, timing,
                    speechiness, dsp, resolve, render, store_edl,
                    flags_path_for, load_flags, build_edl, choose) -> dict:
-    choices = choose(tokens, _candidates_for(conn, tokens), seed=seed,
-                     artist_bias=artist or None,
-                     puncts=[p.punct for p in parsed],
-                     params=[p.params for p in parsed],
-                     flags=load_flags(flags_path_for(ROOT / "ransom.db")))
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from ransom_note.say import load_candidates_for
+    flags = load_flags(flags_path_for(ROOT / "ransom.db"))
+    choices = choose(
+        tokens,
+        load_candidates_for(
+            conn, tokens, params=[p.params for p in parsed],
+            artist_bias=artist or None,
+            wrong_ids={wid for wid, f in flags.items() if f.wrong}),
+        seed=seed, artist_bias=artist or None,
+        puncts=[p.punct for p in parsed],
+        params=[p.params for p in parsed], flags=flags)
     words = [{
         "token": ch.token,
         "skipped": ch.candidate is None,

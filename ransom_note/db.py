@@ -68,6 +68,9 @@ create index if not exists idx_word_artist on word(artist_id, lemma);
 create index if not exists idx_word_phrase_start on word(phrase_id, start_s);
 create index if not exists idx_word_lemma_bare
   on word(replace(lemma, '''', ''));
+create index if not exists idx_word_say_cover on word(
+  lemma, artist_id, phrase_id, confidence, duration_s,
+  start_s, end_s, rms_db, syllable_count, id);
 create virtual table if not exists phrase_fts using fts5(text, content='phrase', content_rowid='rowid');
 create table if not exists host_slot (
   id text primary key, host_song_id text not null references song(id),
@@ -131,6 +134,12 @@ SAY_INDEXES = (
     "on word(phrase_id, start_s)",
     "create index if not exists idx_word_lemma_bare "
     "on word(replace(lemma, '''', ''))",
+    # covering index for candidate load: common words have 10k+
+    # instances; without it the join random-reads the 201mb db
+    # (12.2s for one sentence on the box, 0.57s with it)
+    "create index if not exists idx_word_say_cover on word("
+    "lemma, artist_id, phrase_id, confidence, duration_s, "
+    "start_s, end_s, rms_db, syllable_count, id)",
 )
 
 
