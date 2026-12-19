@@ -58,6 +58,23 @@ class TokenizeTest(unittest.TestCase):
                          ["don't", "stop", "well", "known", "'em"])
         self.assertEqual(tokenize("  ...  "), [])
 
+    def test_normalize_and_numbers(self):
+        # oz dec 18 2026: normalize strings, numbers to word form
+        self.assertEqual(tokenize("Beyoncé & 343"),
+                         ["beyonce", "and", "three", "hundred",
+                          "forty", "three"])
+        self.assertEqual(tokenize("1st place, 21st"),
+                         ["first", "place", "twenty", "first"])
+        self.assertEqual(tokenize("3.14"), ["three", "point", "one",
+                                            "four"])
+        self.assertEqual(tokenize("$5.50, 50% off"),
+                         ["five", "dollars", "fifty", "cents",
+                          "fifty", "percent", "off"])
+        self.assertEqual(tokenize("2026"),
+                         ["two", "thousand", "twenty", "six"])
+        self.assertEqual(tokenize("-5"), ["minus", "five"])
+        self.assertEqual(tokenize("1,000,000"), ["one", "million"])
+
 
 class ChooseTest(unittest.TestCase):
     def setUp(self):

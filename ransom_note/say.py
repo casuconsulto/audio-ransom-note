@@ -50,6 +50,7 @@ import random
 import re
 import sqlite3
 import sys
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -58,49 +59,132 @@ from .edl import ENGINES, Edl, Event, resolve
 
 ROOT = Path(__file__).resolve().parent.parent
 
-_TOKEN_RE = re.compile(r"'?[a-z]+(?:'[a-z]+)*'?|\d+")
+_TOKEN_RE = re.compile(
+    r"\$?\d[\d,]*(?:\.\d+)?(?:st|nd|rd|th)?%?"
+    r"|'?[a-z]+(?:'[a-z]+)*'?")
 _PUNCT_RE = re.compile(r"([,;:.!?…]+)")
+
+_ONES = ["zero", "one", "two", "three", "four", "five", "six",
+         "seven", "eight", "nine", "ten", "eleven", "twelve",
+         "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+         "eighteen", "nineteen"]
+_TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty",
+         "seventy", "eighty", "ninety"]
+_ORDINAL_IRREGULAR = {"one": "first", "two": "second",
+                      "three": "third", "five": "fifth",
+                      "eight": "eighth", "nine": "ninth",
+                      "twelve": "twelfth"}
+
+
+def _int_to_words(n: int) -> list[str]:
+    if n >= 1_000_000_000:  # absurd: read digits
+        return [_ONES[int(d)] for d in str(n)]
+    words = []
+    for scale, name in ((1_000_000, "million"), (1_000, "thousand")):
+        if n >= scale:
+            words += _int_to_words(n // scale) + [name]
+            n %= scale
+    if n >= 100:
+        words += [_ONES[n // 100], "hundred"]
+        n %= 100
+    if n >= 20:
+        words.append(_TENS[n // 10])
+        n %= 10
+    if n or not words:
+        words.append(_ONES[n])
+    return words
+
+
+def _ordinal_word(word: str) -> str:
+    if word in _ORDINAL_IRREGULAR:
+        return _ORDINAL_IRREGULAR[word]
+    if word.endswith("y"):
+        return word[:-1] + "ieth"
+    return word + "th"
+
+
+def _expand_number(tok: str) -> list[str]:
+    """numbers to word tokens (oz dec 18 2026): integers, decimals
+    point-form, ordinals (1st -> first), percent, money. years
+    read as plain integers (2026 -> two thousand twenty six) —
+    documented default, no year-form guessing."""
+    money = tok.startswith("$")
+    tok = tok.lstrip("$")
+    percent = tok.endswith("%")
+    tok = tok.rstrip("%")
+    ordinal = bool(re.search(r"(st|nd|rd|th)$", tok))
+    if ordinal:
+        tok = re.sub(r"(st|nd|rd|th)$", "", tok)
+    tok = tok.replace(",", "")
+    if "." in tok:
+        whole, frac = tok.split(".", 1)
+        words = _int_to_words(int(whole or 0))
+        if money:
+            cents = int((frac + "00")[:2])
+            words += ["dollar" if whole == "1" else "dollars"]
+            if cents:
+                words += _int_to_words(cents) + [
+                    "cent" if cents == 1 else "cents"]
+        else:
+            words += ["point"] + [_ONES[int(d)] for d in frac]
+    else:
+        words = _int_to_words(int(tok))
+        if money:
+            words += ["dollar" if tok == "1" else "dollars"]
+    if ordinal and words:
+        words[-1] = _ordinal_word(words[-1])
+    if percent:
+        words.append("percent")
+    return words
+
+
+def normalize_text(text: str) -> str:
+    """lowercase, accent-fold (beyoncé -> beyonce), curly
+    apostrophes, & -> and, hyphens split, minus before a digit
+    kept as a word."""
+    text = unicodedata.normalize("NFKD", text or "")
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = text.lower().replace("’", "'").replace("‘", "'")
+    text = text.replace("&", " and ")
+    text = re.sub(r"(?<!\w)-(\d)", r"minus \1", text)
+    return (text.replace("-", " ").replace("—", " ")
+            .replace("–", " "))
+
+
+def _expand_token(tok: str) -> list[str]:
+    if tok and (tok[0].isdigit() or tok[0] == "$"):
+        return _expand_number(tok)
+    if tok.endswith("'") and len(tok) > 2:
+        tok = tok.rstrip("'")
+    return [tok] if tok else []
 
 
 def tokenize(text: str) -> list[str]:
     """split input text into normalized lookup tokens.
 
-    lowercase, fold curly apostrophes, hyphens become spaces (each half
-    is its own word in the corpus), punctuation dropped. leading/
-    trailing apostrophes are kept only when they make a known shape
-    ("'em"); a trailing possessive apostrophe is stripped.
-    """
-    text = text.lower().replace("’", "'").replace("‘", "'")
-    text = text.replace("-", " ").replace("—", " ").replace("–", " ")
+    normalize_text + numbers expanded to words. leading/trailing
+    apostrophes kept only in known shapes ("'em"); trailing
+    possessive apostrophe stripped."""
     tokens = []
-    for tok in _TOKEN_RE.findall(text):
-        if tok.endswith("'") and len(tok) > 2:
-            tok = tok.rstrip("'")
-        if tok:
-            tokens.append(tok)
+    for tok in _TOKEN_RE.findall(normalize_text(text)):
+        tokens += _expand_token(tok)
     return tokens
 
 
 def tokenize_with_punct(text: str) -> list[tuple[str, str]]:
     """tokens with the punctuation that follows each, for timing.
 
-    same normalization as tokenize; the timing model wants to know a
-    comma or period sat between two words so it can breathe there.
-    returns [(token, punct_after)] with punct_after the strongest
-    mark in the run ('' when none).
-    """
-    text = text.lower().replace("’", "'").replace("‘", "'")
-    text = text.replace("-", " ").replace("—", " ").replace("–", " ")
+    same normalization as tokenize; expanded number words carry
+    punctuation on the last word only. returns [(token,
+    punct_after)] with punct_after the strongest mark in the run
+    ('' when none)."""
+    text = normalize_text(text)
     out: list[tuple[str, str]] = []
-    # walk token matches; punctuation between this match's end and
-    # the next match's start belongs to this token
     matches = list(_TOKEN_RE.finditer(text))
     strength = {",": 1, ";": 2, ":": 2, "…": 3, ".": 4, "!": 4, "?": 4}
     for i, m in enumerate(matches):
-        tok = m.group(0)
-        if tok.endswith("'") and len(tok) > 2:
-            tok = tok.rstrip("'")
-        if not tok:
+        words = _expand_token(m.group(0))
+        if not words:
             continue
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
         puncts = _PUNCT_RE.findall(text[m.end():end])
@@ -109,7 +193,8 @@ def tokenize_with_punct(text: str) -> list[tuple[str, str]]:
             for ch in run:
                 if strength.get(ch, 0) > strength.get(punct, 0):
                     punct = ch
-        out.append((tok, punct))
+        for j, word in enumerate(words):
+            out.append((word, punct if j == len(words) - 1 else ""))
     return out
 
 
