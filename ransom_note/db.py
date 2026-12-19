@@ -65,6 +65,9 @@ create table if not exists word (
 create index if not exists idx_phrase_song on phrase(song_id, start_s);
 create index if not exists idx_word_lemma on word(lemma);
 create index if not exists idx_word_artist on word(artist_id, lemma);
+create index if not exists idx_word_phrase_start on word(phrase_id, start_s);
+create index if not exists idx_word_lemma_bare
+  on word(replace(lemma, '''', ''));
 create virtual table if not exists phrase_fts using fts5(text, content='phrase', content_rowid='rowid');
 create table if not exists host_slot (
   id text primary key, host_song_id text not null references song(id),
@@ -116,3 +119,22 @@ def init_db(db_path: Path) -> sqlite3.Connection:
     conn.executescript(SCHEMA)
     conn.commit()
     return conn
+
+
+# indexes the say path depends on (dec 18 2026 hang: neighbor
+# lookups in edl.resolve full-scanned 474k words twice per word,
+# and apostrophe-fallback candidate lookup scanned the lemma
+# index). existing dbs predate them; ensure once at service start,
+# never per request. creation on the live corpus is seconds.
+SAY_INDEXES = (
+    "create index if not exists idx_word_phrase_start "
+    "on word(phrase_id, start_s)",
+    "create index if not exists idx_word_lemma_bare "
+    "on word(replace(lemma, '''', ''))",
+)
+
+
+def ensure_say_indexes(conn: sqlite3.Connection) -> None:
+    for stmt in SAY_INDEXES:
+        conn.execute(stmt)
+    conn.commit()

@@ -55,6 +55,18 @@ SESSION_TTL = 30 * 24 * 3600
 _SERVICE_HITS: list[float] = []  # service-token say timestamps, 60s window
 SERVICE_RATE_LIMIT = 30  # renders/min across all service callers
 _RENDER_LOCK = threading.Lock()  # 1gb box: one render at a time
+# one say pipeline at a time, end to end (dec 18 2026 hang:
+# concurrent says each loaded 482k candidates and queued behind
+# the render lock, thrashing swap until caddy 502'd; health/root
+# starved behind the GIL). queueing here is bounded by the
+# service rate limit + bot timeout, and each say is now seconds.
+_SAY_LOCK = threading.Lock()
+# per-token candidate cache, invalidated by db mtime (corpus sync
+# swaps ransom.db atomically). bounded; candidates are shared
+# read-only (choose copies before scoring).
+_CAND_CACHE: dict = {"mtime_ns": None, "by_token": {}}
+_CAND_CACHE_LOCK = threading.Lock()
+_CAND_CACHE_MAX = 512
 _LOGIN_FAILS: dict[str, list[float]] = {}
 
 
@@ -240,6 +252,35 @@ def service_rate_ok(now: float | None = None) -> bool:
     return True
 
 
+def _candidates_for(conn, tokens: list[str]) -> dict:
+    """targeted candidate lookup with mtime-invalidated cache."""
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from ransom_note.say import load_candidates_for
+    try:
+        mtime_ns = (ROOT / "ransom.db").stat().st_mtime_ns
+    except OSError:
+        mtime_ns = None
+    with _CAND_CACHE_LOCK:
+        if _CAND_CACHE["mtime_ns"] != mtime_ns:
+            _CAND_CACHE.update(mtime_ns=mtime_ns, by_token={})
+        by_token = _CAND_CACHE["by_token"]
+        missing = [t for t in dict.fromkeys(tokens) if t not in by_token]
+    if missing:
+        loaded = load_candidates_for(conn, missing)
+        with _CAND_CACHE_LOCK:
+            if _CAND_CACHE["mtime_ns"] == mtime_ns:
+                if len(by_token) + len(missing) > _CAND_CACHE_MAX:
+                    by_token.clear()
+                for t in missing:
+                    # store the alias-resolved list choose() expects:
+                    # exact token, else apostrophe-bare form
+                    by_token[t] = (loaded.get(t)
+                                   or loaded.get(t.replace("'", "")))
+    return {t: by_token.get(t) for t in dict.fromkeys(tokens)
+            if by_token.get(t)}
+
+
 def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
                  pitch: float = 0.0, pitch_vary: float = 0.0,
                  seed: int = 0, artist: str | None = None,
@@ -258,8 +299,7 @@ def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
     from ransom_note.edl import ENGINES, resolve
     from ransom_note.render import render, store_edl
     from ransom_note.flags import flags_path_for, load_flags
-    from ransom_note.say import (build_edl, choose, load_candidates,
-                                parse_input)
+    from ransom_note.say import build_edl, choose, parse_input
 
     if engine not in ENGINES:
         raise ValueError(f"unknown engine: {engine}")
@@ -269,8 +309,34 @@ def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
         raise ValueError("nothing to say: no words in input")
     if len(tokens) > 60:
         raise ValueError("too long: 60 words max per render")
+    with _SAY_LOCK:
+        return _say_locked(text, tokens, parsed, gap, engine, pitch,
+                           pitch_vary, seed, artist, boundary_extend,
+                           timing, speechiness, dbmod, dsp, resolve,
+                           render, store_edl, flags_path_for, load_flags,
+                           build_edl, choose)
+
+
+def _say_locked(text, tokens, parsed, gap, engine, pitch, pitch_vary,
+                seed, artist, boundary_extend, timing, speechiness,
+                dbmod, dsp, resolve, render, store_edl, flags_path_for,
+                load_flags, build_edl, choose) -> dict:
     conn = dbmod.connect(ROOT / "ransom.db")
-    choices = choose(tokens, load_candidates(conn), seed=seed,
+    try:
+        return _say_with_conn(
+            conn, text, tokens, parsed, gap, engine, pitch, pitch_vary,
+            seed, artist, boundary_extend, timing, speechiness, dsp,
+            resolve, render, store_edl, flags_path_for, load_flags,
+            build_edl, choose)
+    finally:
+        conn.close()
+
+
+def _say_with_conn(conn, text, tokens, parsed, gap, engine, pitch,
+                   pitch_vary, seed, artist, boundary_extend, timing,
+                   speechiness, dsp, resolve, render, store_edl,
+                   flags_path_for, load_flags, build_edl, choose) -> dict:
+    choices = choose(tokens, _candidates_for(conn, tokens), seed=seed,
                      artist_bias=artist or None,
                      puncts=[p.punct for p in parsed],
                      params=[p.params for p in parsed],
@@ -606,6 +672,26 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
+    # say-path indexes on pre-existing dbs (dec 18 2026 hang);
+    # seconds on the live corpus, once at startup. failure here
+    # must not take the page down — say just stays slow.
+    try:
+        import sys
+        sys.path.insert(0, str(ROOT))
+        from ransom_note import db as dbmod
+        conn = dbmod.connect(ROOT / "ransom.db")
+        try:
+            dbmod.ensure_say_indexes(conn)
+        finally:
+            conn.close()
+    except Exception as exc:
+        print(f"warning: say indexes not ensured: {exc!r}", flush=True)
+    if not SERVICE_TOKEN:
+        # dec 17-18 2026: driver env rewrite dropped the token and
+        # mu's /ransom silently degraded to "passcode required".
+        # loud in the journal from now on.
+        print("warning: RANSOM_SERVICE_TOKEN unset — service auth "
+              "(mu /ransom) disabled", flush=True)
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"ransom web on 127.0.0.1:{PORT}, root {ROOT}", flush=True)
     srv.serve_forever()

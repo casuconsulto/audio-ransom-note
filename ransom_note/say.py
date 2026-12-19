@@ -262,14 +262,8 @@ class Choice:
     flagged_fallback: bool = False
 
 
-def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
-    """all word instances grouped by normalized lemma, plus an
-    apostrophe-insensitive alias for each lemma that has one."""
-    conn.row_factory = sqlite3.Row
-    by_lemma: dict[str, list[Candidate]] = {}
-    rows = conn.execute(
-        """select w.id, lower(w.lemma) as lemma, a.name as artist,
-                  s.title as song, s.id as song_id,
+_CANDIDATE_SELECT = """select w.id, lower(w.lemma) as lemma,
+                  a.name as artist, s.title as song, s.id as song_id,
                   coalesce(w.confidence, 0) as confidence,
                   coalesce(w.duration_s, w.end_s - w.start_s) as duration_s,
                   w.rms_db, w.syllable_count
@@ -277,7 +271,11 @@ def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
            join artist a on a.id = w.artist_id
            join phrase p on p.id = w.phrase_id
            join song s on s.id = p.song_id
-           where w.lemma is not null""").fetchall()
+           where w.lemma is not null"""
+
+
+def _group_candidates(rows) -> dict[str, list[Candidate]]:
+    by_lemma: dict[str, list[Candidate]] = {}
     for r in rows:
         by_lemma.setdefault(r["lemma"], []).append(Candidate(
             word_id=r["id"], lemma=r["lemma"], artist=r["artist"],
@@ -292,6 +290,38 @@ def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
         if bare != lemma and bare not in by_lemma:
             by_lemma[bare] = by_lemma[lemma]
     return by_lemma
+
+
+def load_candidates(conn: sqlite3.Connection) -> dict[str, list[Candidate]]:
+    """all word instances grouped by normalized lemma, plus an
+    apostrophe-insensitive alias for each lemma that has one.
+
+    full-corpus load — cli/coverage use. the web say path must use
+    load_candidates_for: at 474k words this took 6s+ and ~100mb
+    per request on the 1gb box (dec 18 2026 hang)."""
+    conn.row_factory = sqlite3.Row
+    return _group_candidates(conn.execute(_CANDIDATE_SELECT).fetchall())
+
+
+def load_candidates_for(conn: sqlite3.Connection,
+                        tokens: list[str]) -> dict[str, list[Candidate]]:
+    """candidates for just these tokens (indexed lemma lookup),
+    same grouping/aliases as load_candidates. lemmas are stored
+    lowercase (verified corpus-wide dec 18 2026); tokens arrive
+    normalized lowercase from tokenize/parse_input. the bare-form
+    arm catches "dont" -> "don't" via idx_word_lemma_bare."""
+    wanted = sorted({t for t in tokens if t})
+    if not wanted:
+        return {}
+    bare = sorted({_apostrophe_key(t) for t in wanted})
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        _CANDIDATE_SELECT
+        + f" and (w.lemma in ({','.join('?' * len(wanted))})"
+        + f" or replace(w.lemma, '''', '')"
+        + f" in ({','.join('?' * len(bare))}))",
+        (*wanted, *bare)).fetchall()
+    return _group_candidates(rows)
 
 
 def _expected_duration(word: str) -> float:
@@ -548,8 +578,10 @@ def main(argv=None) -> int:
         print("nothing to say: no words in input", file=sys.stderr)
         return 2
     conn = dbmod.connect(args.db)
+    dbmod.ensure_say_indexes(conn)
     from .flags import flags_path_for, load_flags
-    choices = choose(tokens, load_candidates(conn), seed=args.seed,
+    choices = choose(tokens, load_candidates_for(conn, tokens),
+                     seed=args.seed,
                      artist_bias=args.artist,
                      puncts=[p.punct for p in parsed],
                      params=[p.params for p in parsed],

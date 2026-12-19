@@ -7,7 +7,8 @@ from pathlib import Path
 from ransom_note import db as dbmod
 from ransom_note.coverage import coverage_stats
 from ransom_note.say import (Candidate, build_edl, choose,
-                             load_candidates, tokenize)
+                             load_candidates, load_candidates_for,
+                             tokenize)
 
 
 def make_vocab_db(root: Path):
@@ -125,6 +126,46 @@ class ChooseTest(unittest.TestCase):
             hashes.add(build_edl("the money love money", choices,
                                  seed=7).hash())
         self.assertEqual(len(hashes), 1)
+
+
+class LoadCandidatesForTest(unittest.TestCase):
+    """targeted lookup (dec 18 2026 hang fix) must choose
+    identically to the full-corpus load, incl. apostrophe alias."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conn = make_vocab_db(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def test_matches_full_load_choices(self):
+        tokens = ["the", "dont", "money", "refrigerator", "don't"]
+        full = choose(tokens, load_candidates(self.conn), seed=3)
+        targeted = choose(tokens,
+                          load_candidates_for(self.conn, tokens), seed=3)
+        self.assertEqual(
+            [c.candidate.word_id if c.candidate else None
+             for c in full],
+            [c.candidate.word_id if c.candidate else None
+             for c in targeted])
+
+    def test_only_requested_lemmas_loaded(self):
+        by = load_candidates_for(self.conn, ["money"])
+        self.assertEqual(set(by), {"money"})
+        self.assertEqual(len(by["money"]), 2)
+
+    def test_empty_tokens(self):
+        self.assertEqual(load_candidates_for(self.conn, []), {})
+
+    def test_say_indexes_ensure_idempotent(self):
+        dbmod.ensure_say_indexes(self.conn)
+        dbmod.ensure_say_indexes(self.conn)
+        names = {r[0] for r in self.conn.execute(
+            "select name from sqlite_master where type='index'")}
+        self.assertIn("idx_word_phrase_start", names)
+        self.assertIn("idx_word_lemma_bare", names)
 
 
 class CoverageTest(unittest.TestCase):
