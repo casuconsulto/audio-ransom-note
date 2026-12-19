@@ -322,6 +322,7 @@ def load_candidates_for(conn: sqlite3.Connection,
                         params: list | None = None,
                         artist_bias: str | None = None,
                         wrong_ids: set | None = None,
+                        seed: int = 0, shuffle: bool = False,
                         ) -> dict[str, list[Candidate]]:
     """shortlist per token, ranked+limited in sql (oz dec 18 2026:
     "if you say the, you don't need all of the the's — one the for
@@ -337,7 +338,14 @@ def load_candidates_for(conn: sqlite3.Connection,
     _clears_quality_floor); flagged-wrong rank last. artist pin
     (word param) and artist bias get their own filtered shortlists
     unioned in, so a pin never starves behind the global top-k.
-    lemmas stored lowercase; bare arm catches "dont" -> "don't"."""
+    lemmas stored lowercase; bare arm catches "dont" -> "don't".
+
+    shuffle (oz dec 18 2026): fetch a 4x quality pool and sample
+    the shortlist from it, so the same top-k doesn't win every
+    time. seeded by (seed, token) — reproducible when a seed is
+    given; seed 0 shuffles from system randomness. quality-floor
+    instances are sampled first; non-floor only fill gaps."""
+    import random as _random
     from collections import Counter
     counts = Counter(t for t in tokens if t)
     if not counts:
@@ -350,10 +358,11 @@ def load_candidates_for(conn: sqlite3.Connection,
         pins = {p.artist for i, p in enumerate(params or [])
                 if p is not None and p.artist
                 and i < len(tokens) and tokens[i] == token}
-        queries: list[tuple[str | None, int]] = [(None, k)]
-        queries += [(pin, k) for pin in sorted(pins)]
+        pool = min(256, k * 4) if shuffle else k
+        queries: list[tuple[str | None, int]] = [(None, pool)]
+        queries += [(pin, pool) for pin in sorted(pins)]
         if artist_bias:
-            queries.append((artist_bias, k))
+            queries.append((artist_bias, pool))
         seen: dict[str, Candidate] = {}
         for artist, limit in queries:
             expected = 0.10 + 0.055 * len(_apostrophe_key(token))
@@ -400,7 +409,19 @@ def load_candidates_for(conn: sqlite3.Connection,
             keep = [c for c in scored
                     if c.confidence - _duration_penalty(
                         token, c.duration_s) >= best - 0.9]
-            by_lemma[token] = keep if len(keep) >= 32 else scored[:32]
+            shortlist = keep if len(keep) >= 32 else scored[:32]
+            if shuffle and len(shortlist) > k:
+                rng = (_random.Random(f"shuffle:{seed}:{token}")
+                       if seed else _random.Random())
+                floored = [c for c in shortlist
+                           if _clears_quality_floor(token, c)]
+                rest = [c for c in shortlist if c not in floored]
+                if len(floored) >= k:
+                    shortlist = rng.sample(floored, k)
+                else:
+                    shortlist = floored + rng.sample(
+                        rest, min(k - len(floored), len(rest)))
+            by_lemma[token] = shortlist
     return by_lemma
 
 

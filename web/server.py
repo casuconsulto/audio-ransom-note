@@ -307,12 +307,19 @@ def _say_with_conn(conn, text, tokens, parsed, gap, engine, pitch,
     sys.path.insert(0, str(ROOT))
     from ransom_note.say import load_candidates_for
     flags = load_flags(flags_path_for(ROOT / "ransom.db"))
+    # shuffle within quality shortlist (oz dec 18 2026); seed 0
+    # means "surprise me" — mint one and report it so the render
+    # is reproducible after the fact
+    if not seed:
+        import random
+        seed = random.randrange(1, 2**31)
     choices = choose(
         tokens,
         load_candidates_for(
             conn, tokens, params=[p.params for p in parsed],
             artist_bias=artist or None,
-            wrong_ids={wid for wid, f in flags.items() if f.wrong}),
+            wrong_ids={wid for wid, f in flags.items() if f.wrong},
+            seed=seed, shuffle=True),
         seed=seed, artist_bias=artist or None,
         puncts=[p.punct for p in parsed],
         params=[p.params for p in parsed], flags=flags)
@@ -352,6 +359,7 @@ def _say_with_conn(conn, text, tokens, parsed, gap, engine, pitch,
         "total": len(choices),
         "skipped": [ch.token for ch in choices if ch.candidate is None],
         "words": words,
+        "seed": seed,
     }
 
 

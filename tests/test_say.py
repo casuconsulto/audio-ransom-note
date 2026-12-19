@@ -159,6 +159,28 @@ class LoadCandidatesForTest(unittest.TestCase):
     def test_empty_tokens(self):
         self.assertEqual(load_candidates_for(self.conn, []), {})
 
+    def test_shuffle_seeded_reproducible_and_varies(self):
+        now = dbmod.now_iso()
+        for i in range(100):
+            self.conn.execute(
+                "insert into word (id,phrase_id,stem_id,artist_id,"
+                "start_s,end_s,text,lemma,duration_s,confidence,"
+                "created_at) values (?,?,?,?,0,0.3,'money','money',"
+                "0.3,0.9,?)",
+                (f"w-money-{i}", "p-a1", "stem-a1", "a1", now))
+        self.conn.commit()
+        a = load_candidates_for(self.conn, ["money"], seed=7,
+                                shuffle=True)["money"]
+        b = load_candidates_for(self.conn, ["money"], seed=7,
+                                shuffle=True)["money"]
+        c = load_candidates_for(self.conn, ["money"], seed=8,
+                                shuffle=True)["money"]
+        self.assertEqual([x.word_id for x in a],
+                         [x.word_id for x in b])
+        self.assertNotEqual({x.word_id for x in a},
+                            {x.word_id for x in c})
+        self.assertLessEqual(len(a), 32)
+
     def test_say_indexes_ensure_idempotent(self):
         dbmod.ensure_say_indexes(self.conn)
         dbmod.ensure_say_indexes(self.conn)
