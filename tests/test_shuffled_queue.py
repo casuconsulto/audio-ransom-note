@@ -5,7 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 from shuffled_queue import (  # noqa: E402
-    ACQUIRE_BACKOFF_S, BACKOFF_S, backoff_s, classify_acquire_error, interleave)
+    ACQUIRE_BACKOFF_S, BACKOFF_S, backoff_s, classify_acquire_error,
+    interleave, pick_section_raw)
 
 
 def items(spec):
@@ -65,6 +66,16 @@ class TestAcquireClassification(unittest.TestCase):
     def test_unknown_is_fail(self):
         self.assertEqual(classify_acquire_error("error: unable to download"),
                          "fail")
+
+    def test_pick_section_raw_skips_truncated_mp3(self):
+        # dec 19 2026: watts full.mp3 truncated at 1387s, webm complete
+        mp3, webm = Path("x.full.mp3"), Path("x.full.webm")
+        self.assertEqual(
+            pick_section_raw([(mp3, 1387.0), (webm, 3863.0)], 3600), webm)
+        self.assertEqual(
+            pick_section_raw([(mp3, 3863.0), (webm, 3863.0)], 3600), mp3)
+        self.assertIsNone(pick_section_raw([(mp3, 1387.0)], 3600))
+        self.assertIsNone(pick_section_raw([(mp3, None)], 3600))
 
     def test_backoff_escalates_and_caps(self):
         self.assertEqual([backoff_s(BACKOFF_S, n) for n in (1, 2, 3, 9)],

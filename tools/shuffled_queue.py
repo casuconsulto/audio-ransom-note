@@ -186,6 +186,33 @@ def audio_dest(t):
     return OUT / f"{t['external_id'].split(':', 1)[1]}.mp3"
 
 
+def probe_duration_s(path):
+    """media duration in seconds via ffprobe, None if unreadable."""
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, timeout=60)
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return None
+
+
+def pick_section_raw(candidates, end_s):
+    """candidates: [(path, duration_s|None)] -> path long enough to
+    contain the section end, preferring .mp3 (stream-copy trim).
+    dec 19 2026: watts/biafra full.mp3 conversions were truncated
+    (1387s/437s of 3864s/2043s) while full.webm was complete; the
+    old code trimmed the mp3 past its end, got a 640-byte stub, and
+    reported an empty acquire error 9 times."""
+    usable = [(p, d) for p, d in candidates
+              if d is not None and d >= end_s - 2]
+    if not usable:
+        return None
+    usable.sort(key=lambda pd: (pd[0].suffix != ".mp3", -pd[1]))
+    return usable[0][0]
+
+
 def acquire(t):
     """download one track if missing.
     returns ('ok'|'wall'|'fail'|'permanent', error_tail)."""
@@ -202,22 +229,56 @@ def acquire(t):
             and not t.get("full_length"):
         cmd += ["--download-sections", "*0-480", "--force-keyframes-at-cuts"]
     cmd.append(t["permalink_url"])
-    if section and raw.exists() and raw.stat().st_size > 100_000:
-        r = subprocess.CompletedProcess(cmd, 0, "", "")
+    start_s = end_s = None
+    if section:
+        start, _, end = section.lstrip("*").partition("-")
+        start_s, end_s = float(start), float(end)
+        cands = [(p, probe_duration_s(p))
+                 for p in sorted(OUT.glob(f"{cache_id}.full.*"))
+                 if p.stat().st_size > 100_000]
+        chosen = pick_section_raw(cands, end_s)
+        if chosen is not None:
+            r = subprocess.CompletedProcess(cmd, 0, "", "")
+            raw = chosen
+        elif cands:
+            have = ", ".join(f"{p.name}={d:.0f}s" if d else f"{p.name}=?"
+                             for p, d in cands)
+            return "fail", (f"section raw too short for end {end_s:.0f}s: "
+                            f"{have} (truncated full download?)")
+        else:
+            r = None
     else:
+        r = None
+    if r is None:
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
         except subprocess.TimeoutExpired:
             return "fail", "yt-dlp timeout"
         time.sleep(5)
+        if section and r.returncode == 0:
+            cands = [(p, probe_duration_s(p))
+                     for p in sorted(OUT.glob(f"{cache_id}.full.*"))
+                     if p.stat().st_size > 100_000]
+            chosen = pick_section_raw(cands, end_s)
+            if chosen is None:
+                have = ", ".join(f"{p.name}={d:.0f}s" if d else f"{p.name}=?"
+                                 for p, d in cands) or "none"
+                return "fail", (f"section raw too short for end "
+                                f"{end_s:.0f}s after download: {have}")
+            raw = chosen
     if r.returncode == 0 and section and raw.exists():
-        start, _, end = section.lstrip("*").partition("-")
+        codec = (["-c", "copy"] if raw.suffix == ".mp3"
+                 else ["-c:a", "libmp3lame", "-b:a", "192k"])
         trim = subprocess.run(
-            ["ffmpeg", "-y", "-v", "error", "-ss", start, "-to", end,
-             "-i", str(raw), "-c", "copy", str(dest)],
+            ["ffmpeg", "-y", "-v", "error", "-ss", str(start_s),
+             "-t", str(end_s - start_s), "-i", str(raw), *codec, str(dest)],
             capture_output=True, text=True, timeout=300)
         if trim.returncode != 0:
             return "fail", f"ffmpeg trim: {(trim.stderr or '')[-200:]}"
+        got = probe_duration_s(dest) if dest.exists() else None
+        if got is None or got < (end_s - start_s) - 5:
+            return "fail", (f"ffmpeg trim produced {got}s, "
+                            f"expected ~{end_s - start_s:.0f}s from {raw.name}")
     if r.returncode == 0 and dest.exists() and dest.stat().st_size > 100_000:
         return "ok", ""
     err = ((r.stderr or "") + (r.stdout or "")).lower()
