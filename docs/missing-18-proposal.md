@@ -1,5 +1,7 @@
 # missing-18 proposal — core-english probe gaps
 
+status, dec 21, 2026: resolved without acquisition. coverage rechecked against the current corpus: core-english probe 416/416, missing none; all 18 words below arrived via the later spoken/youtube-voices waves. thinnest instances: refrigerator 1, photosynthesis 2, thirsty 3. no manifest needed for the probe; this document stays as the historical proposal.
+
 dec 14, 2026. proposal only: nothing acquired or ingested. oz picks before any manifest.
 
 context: after the lexicon wave the corpus sits at 5,585 unique words, core-english probe 398/416 = 95.7%. the 18 missing: allow, area, banana, consider, continue, education, false, government, issue, lunch, market, offer, parent, photosynthesis, program, refrigerator, thirsty, ugly.
