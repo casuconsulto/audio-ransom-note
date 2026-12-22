@@ -1,4 +1,4 @@
-"""ingest pipeline (spec §5): register -> separate -> transcribe -> segment.
+"""ingest pipeline (spec §5): register -> separate -> transcribe -> segment -> verify.
 
 resumable per stage: ingest_stage rows record done/failed + elapsed; re-running
 skips finished stages unless --force-stage. heavy models run as subprocesses
@@ -33,15 +33,19 @@ DEMUCS_PYTHON = Path.home() / "workspace/venvs/whisperx/bin/python"
 WHISPER_PYTHON = Path.home() / "workspace/suno/whisper-venv/bin/python"
 OFFLINE_ENV = {**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
                "HF_DATASETS_OFFLINE": "1"}
-STAGES = ("register", "separate", "transcribe", "segment")
+STAGES = ("register", "separate", "transcribe", "segment", "verify")
 
 
 class Ingest:
-    def __init__(self, db_path: Path, blob_root: Path, work_root: Path):
+    def __init__(self, db_path: Path, blob_root: Path, work_root: Path,
+                 verify_adapter=None, lexicon=None):
         self.conn = init_db(db_path)
         self.blobs = BlobStore(blob_root)
         self.work = Path(work_root)
         self.work.mkdir(parents=True, exist_ok=True)
+        # injectable for tests; defaults built lazily in verify stage
+        self._verify_adapter = verify_adapter
+        self._lexicon = lexicon
 
     # -- stage bookkeeping -------------------------------------------------
     def stage_done(self, ext_id: str, stage: str) -> bool:
@@ -311,10 +315,24 @@ class Ingest:
         self.conn.commit()
         return {"phrases": len(phrases), "words": n_words}
 
-    def ingest_track(self, entry: dict, force_stage: str | None = None) -> dict:
+    def verify(self, entry: dict) -> dict:
+        # phoneme verification (docs/phoneme-verification.md): one
+        # bacalima inventory pass over the vocal stem, align, flag.
+        # flag-only — boundaries/ranking/coverage untouched.
+        from .verify import BacalimaAdapter, PronunciationLexicon, verify_stem
+        song = self.song_row(entry["external_id"])
+        vocal = self.stem_row(song["id"], "vocal")
+        adapter = self._verify_adapter or BacalimaAdapter()
+        lexicon = self._lexicon or PronunciationLexicon()
+        return verify_stem(self.conn, vocal["id"], self.blobs,
+                           adapter, lexicon)
+
+    def ingest_track(self, entry: dict, force_stage: str | None = None,
+                     skip_verify: bool = False) -> dict:
         print(f"{entry['artist']} — {entry['title']} ({entry['external_id']})")
         timings = {}
-        for stage in STAGES:
+        stages = [s for s in STAGES if not (skip_verify and s == "verify")]
+        for stage in stages:
             t0 = time.time()
             self.run_stage(entry["external_id"], stage,
                            lambda s=stage: getattr(self, s)(entry),
@@ -349,6 +367,9 @@ def main(argv=None) -> int:
     ap.add_argument("--track", help="external_id of one manifest track")
     ap.add_argument("--all", action="store_true", help="ingest every manifest track")
     ap.add_argument("--force-stage", choices=STAGES)
+    ap.add_argument("--no-verify", action="store_true",
+                    help="skip the phoneme verification stage "
+                         "(environments without bacalima/model)")
     args = ap.parse_args(argv)
     manifest = json.loads(Path(args.manifest).read_text())
     entries = manifest["tracks"]
@@ -363,7 +384,8 @@ def main(argv=None) -> int:
     failures = 0
     for entry in entries:
         try:
-            print(ing.ingest_track(entry, args.force_stage))
+            print(ing.ingest_track(entry, args.force_stage,
+                                   skip_verify=args.no_verify))
         except Exception as e:
             failures += 1
             print(f"  FAILED: {e}", file=sys.stderr)
