@@ -355,7 +355,14 @@ wall per audio-second — far cheaper than dec 21's contended
 7–10s, so backfill arithmetic depends heavily on vm load; do not
 quote either number alone.
 
-per stem, the spread is the finding: Glorb/Jello rap-punk stems
+classification correction (oz, dec 22): Jello Biafra is spoken
+word, not sung — demucs separation is not a sung detector, and
+the sweep's sung-first ordering conflated the two. excluding
+Jello, the sung aggregate is 268/509 ok (52.7%), mismatch
+27.5%, truncated 13.8%. any `sung-suspect` handling needs a
+real sung signal, not separation method.
+
+per stem, the spread is the finding: Glorb rap stems
 land 78–80% ok (mean score 0.83–0.86), Kevin Gates 48.9% ok
 (mean 0.61, mismatch 32.2%), Aretha 36.5% ok (mean 0.56,
 mismatch 38.9%, truncated 19.8%). melodic sung material is
