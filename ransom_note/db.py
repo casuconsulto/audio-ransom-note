@@ -102,6 +102,22 @@ create table if not exists ingest_stage (
   status text not null check (status in ('running','done','failed')),
   detail_json text, started_at text, finished_at text, elapsed_s real,
   primary key (song_external_id, stage));
+create table if not exists word_verification (
+  word_id text not null,
+  model text not null,
+  model_sha256 text not null,
+  run_at text not null,
+  expected_phonemes text,
+  observed_phonemes text,
+  score real,
+  flag text not null,
+  lead_bleed text, tail_bleed text, missing text,
+  aligned_start_s real, aligned_end_s real,
+  primary key (word_id, model_sha256)
+);
+create index if not exists idx_word_verification_flag
+  on word_verification(flag, score);
+create index if not exists idx_word_stem_start on word(stem_id, start_s);
 """
 
 

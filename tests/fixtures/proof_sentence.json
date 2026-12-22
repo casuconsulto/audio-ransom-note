@@ -1,0 +1,1107 @@
+{
+ "source": "dec 21 2026 proof render; phonemes from bacalima phoneme-only pass (proof.json), spans are render windows",
+ "words": [
+  {
+   "text": "the",
+   "artist": "exurb1a",
+   "start_s": 0.0,
+   "end_s": 0.3647,
+   "expected": [
+    "ð",
+    "ə"
+   ],
+   "proof_score": 0.49
+  },
+  {
+   "text": "rickety",
+   "artist": "exurb1a",
+   "start_s": 0.3647,
+   "end_s": 0.8863,
+   "expected": [
+    "r",
+    "ɪ",
+    "k",
+    "ə",
+    "t",
+    "i"
+   ],
+   "proof_score": 0.93
+  },
+  {
+   "text": "purple",
+   "artist": "Prince",
+   "start_s": 0.8863,
+   "end_s": 1.5994,
+   "expected": [
+    "p",
+    "ə",
+    "p",
+    "ə",
+    "l"
+   ],
+   "proof_score": 0.26
+  },
+  {
+   "text": "monkey",
+   "artist": "Jello Biafra",
+   "start_s": 1.5994,
+   "end_s": 2.0882,
+   "expected": [
+    "m",
+    "ʌ",
+    "ŋ",
+    "k",
+    "i"
+   ],
+   "proof_score": 0.86
+  },
+  {
+   "text": "panicked",
+   "artist": "exurb1a",
+   "start_s": 2.0882,
+   "end_s": 2.6926,
+   "expected": [
+    "p",
+    "æ",
+    "n",
+    "ɪ",
+    "k",
+    "t"
+   ],
+   "proof_score": 0.79
+  },
+  {
+   "text": "beside",
+   "artist": "Night Mind",
+   "start_s": 2.6926,
+   "end_s": 3.1104,
+   "expected": [
+    "b",
+    "ɪ",
+    "s",
+    "aɪ",
+    "d"
+   ],
+   "proof_score": 0.6
+  },
+  {
+   "text": "the",
+   "artist": "exurb1a",
+   "start_s": 3.1104,
+   "end_s": 3.3218,
+   "expected": [
+    "ð",
+    "ə"
+   ],
+   "proof_score": 0.57
+  },
+  {
+   "text": "refrigerator",
+   "artist": "Jello Biafra",
+   "start_s": 3.3218,
+   "end_s": 3.9114,
+   "expected": [
+    "r",
+    "ə",
+    "f",
+    "r",
+    "ɪ",
+    "dʒ",
+    "ə",
+    "e",
+    "t",
+    "ə"
+   ],
+   "proof_score": 0.51
+  },
+  {
+   "text": "because",
+   "artist": "Manly P. Hall",
+   "start_s": 3.9114,
+   "end_s": 4.3634,
+   "expected": [
+    "b",
+    "ɪ",
+    "k",
+    "ɑ",
+    "z"
+   ],
+   "proof_score": 0.66
+  },
+  {
+   "text": "the",
+   "artist": "David Bowie",
+   "start_s": 4.3634,
+   "end_s": 4.632,
+   "expected": [
+    "ð",
+    "ə"
+   ],
+   "proof_score": 0.5
+  },
+  {
+   "text": "velvet",
+   "artist": "Jello Biafra",
+   "start_s": 4.632,
+   "end_s": 4.9687,
+   "expected": [
+    "v",
+    "ɛ",
+    "l",
+    "v",
+    "ə",
+    "t"
+   ],
+   "proof_score": 0.79
+  },
+  {
+   "text": "butterfly",
+   "artist": "JonTron",
+   "start_s": 4.9687,
+   "end_s": 5.828,
+   "expected": [
+    "b",
+    "ʌ",
+    "t",
+    "ə",
+    "f",
+    "l",
+    "aɪ"
+   ],
+   "proof_score": 0.81
+  },
+  {
+   "text": "whispered",
+   "artist": "exurb1a",
+   "start_s": 5.828,
+   "end_s": 6.2999,
+   "expected": [
+    "w",
+    "ɪ",
+    "s",
+    "p",
+    "ə",
+    "d"
+   ],
+   "proof_score": 1.0
+  },
+  {
+   "text": "quantum",
+   "artist": "exurb1a",
+   "start_s": 6.2999,
+   "end_s": 6.7239,
+   "expected": [
+    "k",
+    "w",
+    "ɑ",
+    "n",
+    "t",
+    "ə",
+    "m"
+   ],
+   "proof_score": 0.43
+  },
+  {
+   "text": "poetry",
+   "artist": "Alan Watts",
+   "start_s": 6.7239,
+   "end_s": 7.2734,
+   "expected": [
+    "p",
+    "o",
+    "ə",
+    "t",
+    "r",
+    "i"
+   ],
+   "proof_score": 0.6
+  },
+  {
+   "text": "to",
+   "artist": "Jello Biafra",
+   "start_s": 7.2734,
+   "end_s": 7.4914,
+   "expected": [
+    "t",
+    "ə"
+   ],
+   "proof_score": 0.57
+  },
+  {
+   "text": "a",
+   "artist": "Alan Watts",
+   "start_s": 7.4914,
+   "end_s": 7.6904,
+   "expected": [
+    "ə"
+   ],
+   "proof_score": 0.57
+  },
+  {
+   "text": "medical",
+   "artist": "Jello Biafra",
+   "start_s": 7.6904,
+   "end_s": 8.1195,
+   "expected": [
+    "m",
+    "ɛ",
+    "d",
+    "ɪ",
+    "k",
+    "ə",
+    "l"
+   ],
+   "proof_score": 0.63
+  },
+  {
+   "text": "philosopher",
+   "artist": "Manly P. Hall",
+   "start_s": 8.1195,
+   "end_s": 8.7568,
+   "expected": [
+    "f",
+    "ə",
+    "l",
+    "ɑ",
+    "s",
+    "ə",
+    "f",
+    "ə"
+   ],
+   "proof_score": 0.58
+  },
+  {
+   "text": "under",
+   "artist": "exurb1a",
+   "start_s": 8.7568,
+   "end_s": 9.1073,
+   "expected": [
+    "ʌ",
+    "n",
+    "d",
+    "ə"
+   ],
+   "proof_score": 1.0
+  },
+  {
+   "text": "the",
+   "artist": "Jello Biafra",
+   "start_s": 9.1073,
+   "end_s": 9.3498,
+   "expected": [
+    "ð",
+    "i"
+   ],
+   "proof_score": 1.0
+  },
+  {
+   "text": "electric",
+   "artist": "exurb1a",
+   "start_s": 9.3498,
+   "end_s": 9.761,
+   "expected": [
+    "ɪ",
+    "l",
+    "ɛ",
+    "k",
+    "t",
+    "r",
+    "ɪ",
+    "k"
+   ],
+   "proof_score": 0.84
+  },
+  {
+   "text": "crystal",
+   "artist": "Adele",
+   "start_s": 9.761,
+   "end_s": 10.2536,
+   "expected": [
+    "k",
+    "r",
+    "ɪ",
+    "s",
+    "t",
+    "ə",
+    "l"
+   ],
+   "proof_score": 0.71
+  },
+  {
+   "text": "moon",
+   "artist": "exurb1a",
+   "start_s": 10.2536,
+   "end_s": 11.054,
+   "expected": [
+    "m",
+    "u",
+    "n"
+   ],
+   "proof_score": 0.57
+  }
+ ],
+ "observed": [
+  {
+   "ipa": "m",
+   "start_s": 0.04,
+   "end_s": 0.08,
+   "conf": 0.981
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 0.08,
+   "end_s": 0.16,
+   "conf": 0.862
+  },
+  {
+   "ipa": "ŋ",
+   "start_s": 0.16,
+   "end_s": 0.26,
+   "conf": 0.806
+  },
+  {
+   "ipa": "ð",
+   "start_s": 0.26,
+   "end_s": 0.3,
+   "conf": 0.929
+  },
+  {
+   "ipa": "ə",
+   "start_s": 0.3,
+   "end_s": 0.56,
+   "conf": 0.898
+  },
+  {
+   "ipa": "r",
+   "start_s": 0.56,
+   "end_s": 0.6,
+   "conf": 0.735
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 0.6,
+   "end_s": 0.68,
+   "conf": 0.81
+  },
+  {
+   "ipa": "k",
+   "start_s": 0.68,
+   "end_s": 0.7,
+   "conf": 0.981
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 0.7,
+   "end_s": 0.78,
+   "conf": 0.556
+  },
+  {
+   "ipa": "t",
+   "start_s": 0.78,
+   "end_s": 0.82,
+   "conf": 0.875
+  },
+  {
+   "ipa": "i",
+   "start_s": 0.82,
+   "end_s": 1.02,
+   "conf": 0.745
+  },
+  {
+   "ipa": "t",
+   "start_s": 1.02,
+   "end_s": 1.6,
+   "conf": 0.873
+  },
+  {
+   "ipa": "o",
+   "start_s": 1.6,
+   "end_s": 1.78,
+   "conf": 0.236
+  },
+  {
+   "ipa": "m",
+   "start_s": 1.78,
+   "end_s": 1.82,
+   "conf": 0.991
+  },
+  {
+   "ipa": "ʌ",
+   "start_s": 1.82,
+   "end_s": 1.9,
+   "conf": 0.663
+  },
+  {
+   "ipa": "ŋ",
+   "start_s": 1.9,
+   "end_s": 1.98,
+   "conf": 0.822
+  },
+  {
+   "ipa": "k",
+   "start_s": 1.98,
+   "end_s": 2.04,
+   "conf": 0.959
+  },
+  {
+   "ipa": "i",
+   "start_s": 2.04,
+   "end_s": 2.18,
+   "conf": 0.383
+  },
+  {
+   "ipa": "ɔ",
+   "start_s": 2.18,
+   "end_s": 2.22,
+   "conf": 0.399
+  },
+  {
+   "ipa": "p",
+   "start_s": 2.32,
+   "end_s": 2.4,
+   "conf": 0.984
+  },
+  {
+   "ipa": "æ",
+   "start_s": 2.4,
+   "end_s": 2.48,
+   "conf": 0.512
+  },
+  {
+   "ipa": "n",
+   "start_s": 2.48,
+   "end_s": 2.5,
+   "conf": 0.993
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 2.5,
+   "end_s": 2.56,
+   "conf": 0.228
+  },
+  {
+   "ipa": "k",
+   "start_s": 2.58,
+   "end_s": 2.62,
+   "conf": 0.975
+  },
+  {
+   "ipa": "t",
+   "start_s": 2.64,
+   "end_s": 2.68,
+   "conf": 0.939
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 2.68,
+   "end_s": 2.8,
+   "conf": 0.396
+  },
+  {
+   "ipa": "b",
+   "start_s": 2.8,
+   "end_s": 2.82,
+   "conf": 0.946
+  },
+  {
+   "ipa": "ə",
+   "start_s": 2.82,
+   "end_s": 2.96,
+   "conf": 0.435
+  },
+  {
+   "ipa": "z",
+   "start_s": 2.96,
+   "end_s": 3.02,
+   "conf": 0.506
+  },
+  {
+   "ipa": "ɑ",
+   "start_s": 3.02,
+   "end_s": 3.12,
+   "conf": 0.517
+  },
+  {
+   "ipa": "r",
+   "start_s": 3.12,
+   "end_s": 3.16,
+   "conf": 0.271
+  },
+  {
+   "ipa": "i",
+   "start_s": 3.16,
+   "end_s": 3.24,
+   "conf": 0.612
+  },
+  {
+   "ipa": "ð",
+   "start_s": 3.24,
+   "end_s": 3.26,
+   "conf": 0.982
+  },
+  {
+   "ipa": "ə",
+   "start_s": 3.26,
+   "end_s": 3.34,
+   "conf": 0.914
+  },
+  {
+   "ipa": "k",
+   "start_s": 3.34,
+   "end_s": 3.4,
+   "conf": 0.949
+  },
+  {
+   "ipa": "r",
+   "start_s": 3.4,
+   "end_s": 3.44,
+   "conf": 0.906
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 3.44,
+   "end_s": 3.58,
+   "conf": 0.827
+  },
+  {
+   "ipa": "dʒ",
+   "start_s": 3.58,
+   "end_s": 3.64,
+   "conf": 0.765
+  },
+  {
+   "ipa": "ə",
+   "start_s": 3.64,
+   "end_s": 3.72,
+   "conf": 0.299
+  },
+  {
+   "ipa": "r",
+   "start_s": 3.72,
+   "end_s": 3.78,
+   "conf": 0.869
+  },
+  {
+   "ipa": "e",
+   "start_s": 3.78,
+   "end_s": 3.86,
+   "conf": 0.645
+  },
+  {
+   "ipa": "n",
+   "start_s": 3.9,
+   "end_s": 3.92,
+   "conf": 0.604
+  },
+  {
+   "ipa": "t",
+   "start_s": 3.92,
+   "end_s": 3.96,
+   "conf": 0.775
+  },
+  {
+   "ipa": "b",
+   "start_s": 3.98,
+   "end_s": 4.02,
+   "conf": 0.968
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 4.02,
+   "end_s": 4.08,
+   "conf": 0.904
+  },
+  {
+   "ipa": "k",
+   "start_s": 4.16,
+   "end_s": 4.22,
+   "conf": 0.98
+  },
+  {
+   "ipa": "ɑ",
+   "start_s": 4.22,
+   "end_s": 4.44,
+   "conf": 0.391
+  },
+  {
+   "ipa": "z",
+   "start_s": 4.44,
+   "end_s": 4.58,
+   "conf": 0.956
+  },
+  {
+   "ipa": "v",
+   "start_s": 4.66,
+   "end_s": 4.72,
+   "conf": 0.944
+  },
+  {
+   "ipa": "ɛ",
+   "start_s": 4.72,
+   "end_s": 4.82,
+   "conf": 0.844
+  },
+  {
+   "ipa": "l",
+   "start_s": 4.82,
+   "end_s": 4.9,
+   "conf": 0.956
+  },
+  {
+   "ipa": "v",
+   "start_s": 4.9,
+   "end_s": 4.96,
+   "conf": 0.976
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 4.96,
+   "end_s": 5.06,
+   "conf": 0.675
+  },
+  {
+   "ipa": "t",
+   "start_s": 5.06,
+   "end_s": 5.12,
+   "conf": 0.971
+  },
+  {
+   "ipa": "b",
+   "start_s": 5.18,
+   "end_s": 5.24,
+   "conf": 0.717
+  },
+  {
+   "ipa": "ʌ",
+   "start_s": 5.24,
+   "end_s": 5.32,
+   "conf": 0.761
+  },
+  {
+   "ipa": "r",
+   "start_s": 5.32,
+   "end_s": 5.34,
+   "conf": 0.871
+  },
+  {
+   "ipa": "ə",
+   "start_s": 5.34,
+   "end_s": 5.42,
+   "conf": 0.452
+  },
+  {
+   "ipa": "f",
+   "start_s": 5.52,
+   "end_s": 5.54,
+   "conf": 0.966
+  },
+  {
+   "ipa": "l",
+   "start_s": 5.6,
+   "end_s": 5.66,
+   "conf": 0.799
+  },
+  {
+   "ipa": "aɪ",
+   "start_s": 5.66,
+   "end_s": 5.88,
+   "conf": 0.704
+  },
+  {
+   "ipa": "w",
+   "start_s": 5.88,
+   "end_s": 5.92,
+   "conf": 0.951
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 5.92,
+   "end_s": 6.02,
+   "conf": 0.904
+  },
+  {
+   "ipa": "s",
+   "start_s": 6.02,
+   "end_s": 6.1,
+   "conf": 0.991
+  },
+  {
+   "ipa": "p",
+   "start_s": 6.1,
+   "end_s": 6.14,
+   "conf": 0.89
+  },
+  {
+   "ipa": "ə",
+   "start_s": 6.14,
+   "end_s": 6.2,
+   "conf": 0.257
+  },
+  {
+   "ipa": "d",
+   "start_s": 6.2,
+   "end_s": 6.32,
+   "conf": 0.671
+  },
+  {
+   "ipa": "f",
+   "start_s": 6.32,
+   "end_s": 6.36,
+   "conf": 0.352
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 6.36,
+   "end_s": 6.42,
+   "conf": 0.853
+  },
+  {
+   "ipa": "ŋ",
+   "start_s": 6.42,
+   "end_s": 6.48,
+   "conf": 0.714
+  },
+  {
+   "ipa": "k",
+   "start_s": 6.48,
+   "end_s": 6.52,
+   "conf": 0.971
+  },
+  {
+   "ipa": "w",
+   "start_s": 6.52,
+   "end_s": 6.56,
+   "conf": 0.854
+  },
+  {
+   "ipa": "o",
+   "start_s": 6.56,
+   "end_s": 6.62,
+   "conf": 0.213
+  },
+  {
+   "ipa": "m",
+   "start_s": 6.62,
+   "end_s": 6.68,
+   "conf": 0.751
+  },
+  {
+   "ipa": "s",
+   "start_s": 6.68,
+   "end_s": 6.72,
+   "conf": 0.842
+  },
+  {
+   "ipa": "aɪ",
+   "start_s": 6.72,
+   "end_s": 6.78,
+   "conf": 0.702
+  },
+  {
+   "ipa": "m",
+   "start_s": 6.78,
+   "end_s": 6.8,
+   "conf": 0.984
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 6.8,
+   "end_s": 6.86,
+   "conf": 0.774
+  },
+  {
+   "ipa": "k",
+   "start_s": 6.86,
+   "end_s": 6.92,
+   "conf": 0.879
+  },
+  {
+   "ipa": "ɔ",
+   "start_s": 6.92,
+   "end_s": 7.02,
+   "conf": 0.34
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 7.02,
+   "end_s": 7.12,
+   "conf": 0.721
+  },
+  {
+   "ipa": "t",
+   "start_s": 7.12,
+   "end_s": 7.18,
+   "conf": 0.869
+  },
+  {
+   "ipa": "r",
+   "start_s": 7.18,
+   "end_s": 7.2,
+   "conf": 0.903
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 7.2,
+   "end_s": 7.3,
+   "conf": 0.43
+  },
+  {
+   "ipa": "s",
+   "start_s": 7.3,
+   "end_s": 7.34,
+   "conf": 0.971
+  },
+  {
+   "ipa": "t",
+   "start_s": 7.38,
+   "end_s": 7.4,
+   "conf": 0.983
+  },
+  {
+   "ipa": "ə",
+   "start_s": 7.4,
+   "end_s": 7.48,
+   "conf": 0.846
+  },
+  {
+   "ipa": "b",
+   "start_s": 7.48,
+   "end_s": 7.52,
+   "conf": 0.974
+  },
+  {
+   "ipa": "i",
+   "start_s": 7.52,
+   "end_s": 7.64,
+   "conf": 0.897
+  },
+  {
+   "ipa": "ə",
+   "start_s": 7.66,
+   "end_s": 7.8,
+   "conf": 0.611
+  },
+  {
+   "ipa": "m",
+   "start_s": 7.8,
+   "end_s": 7.84,
+   "conf": 0.992
+  },
+  {
+   "ipa": "ɛ",
+   "start_s": 7.84,
+   "end_s": 7.92,
+   "conf": 0.854
+  },
+  {
+   "ipa": "r",
+   "start_s": 7.92,
+   "end_s": 7.96,
+   "conf": 0.573
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 7.96,
+   "end_s": 8.04,
+   "conf": 0.842
+  },
+  {
+   "ipa": "k",
+   "start_s": 8.04,
+   "end_s": 8.08,
+   "conf": 0.982
+  },
+  {
+   "ipa": "əl",
+   "start_s": 8.08,
+   "end_s": 8.14,
+   "conf": 0.122
+  },
+  {
+   "ipa": "l",
+   "start_s": 8.14,
+   "end_s": 8.36,
+   "conf": 0.55
+  },
+  {
+   "ipa": "ɑ",
+   "start_s": 8.36,
+   "end_s": 8.52,
+   "conf": 0.564
+  },
+  {
+   "ipa": "x",
+   "start_s": 8.52,
+   "end_s": 8.58,
+   "conf": 0.522
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 8.58,
+   "end_s": 8.66,
+   "conf": 0.304
+  },
+  {
+   "ipa": "k",
+   "start_s": 8.68,
+   "end_s": 8.74,
+   "conf": 0.559
+  },
+  {
+   "ipa": "ə",
+   "start_s": 8.74,
+   "end_s": 8.9,
+   "conf": 0.359
+  },
+  {
+   "ipa": "ʌ",
+   "start_s": 8.9,
+   "end_s": 8.96,
+   "conf": 0.551
+  },
+  {
+   "ipa": "n",
+   "start_s": 8.96,
+   "end_s": 9.0,
+   "conf": 0.992
+  },
+  {
+   "ipa": "d",
+   "start_s": 9.0,
+   "end_s": 9.04,
+   "conf": 0.978
+  },
+  {
+   "ipa": "ə",
+   "start_s": 9.04,
+   "end_s": 9.16,
+   "conf": 0.41
+  },
+  {
+   "ipa": "ð",
+   "start_s": 9.16,
+   "end_s": 9.2,
+   "conf": 0.612
+  },
+  {
+   "ipa": "i",
+   "start_s": 9.2,
+   "end_s": 9.42,
+   "conf": 0.613
+  },
+  {
+   "ipa": "ə",
+   "start_s": 9.42,
+   "end_s": 9.5,
+   "conf": 0.326
+  },
+  {
+   "ipa": "l",
+   "start_s": 9.5,
+   "end_s": 9.54,
+   "conf": 0.985
+  },
+  {
+   "ipa": "ɛ",
+   "start_s": 9.54,
+   "end_s": 9.6,
+   "conf": 0.861
+  },
+  {
+   "ipa": "k",
+   "start_s": 9.6,
+   "end_s": 9.66,
+   "conf": 0.634
+  },
+  {
+   "ipa": "t",
+   "start_s": 9.66,
+   "end_s": 9.7,
+   "conf": 0.716
+  },
+  {
+   "ipa": "r",
+   "start_s": 9.7,
+   "end_s": 9.74,
+   "conf": 0.836
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 9.74,
+   "end_s": 9.82,
+   "conf": 0.907
+  },
+  {
+   "ipa": "k",
+   "start_s": 9.82,
+   "end_s": 9.86,
+   "conf": 0.976
+  },
+  {
+   "ipa": "v",
+   "start_s": 9.86,
+   "end_s": 9.9,
+   "conf": 0.804
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 9.9,
+   "end_s": 10.04,
+   "conf": 0.925
+  },
+  {
+   "ipa": "s",
+   "start_s": 10.04,
+   "end_s": 10.1,
+   "conf": 0.96
+  },
+  {
+   "ipa": "t",
+   "start_s": 10.12,
+   "end_s": 10.18,
+   "conf": 0.966
+  },
+  {
+   "ipa": "o",
+   "start_s": 10.18,
+   "end_s": 10.42,
+   "conf": 0.082
+  },
+  {
+   "ipa": "m",
+   "start_s": 10.42,
+   "end_s": 10.46,
+   "conf": 0.642
+  },
+  {
+   "ipa": "u",
+   "start_s": 10.46,
+   "end_s": 10.56,
+   "conf": 0.578
+  },
+  {
+   "ipa": "n",
+   "start_s": 10.56,
+   "end_s": 10.62,
+   "conf": 0.973
+  },
+  {
+   "ipa": "l",
+   "start_s": 10.62,
+   "end_s": 10.64,
+   "conf": 0.987
+  },
+  {
+   "ipa": "ɪ",
+   "start_s": 10.64,
+   "end_s": 10.72,
+   "conf": 0.451
+  },
+  {
+   "ipa": "k",
+   "start_s": 10.72,
+   "end_s": 10.74,
+   "conf": 0.934
+  }
+ ]
+}
