@@ -122,6 +122,16 @@ class TestAlignment(unittest.TestCase):
         self.assertLess(results[0].aligned_start_s, 1.0)
         self.assertEqual(results[0].observed[:2], ("m", "u"))
 
+    def test_empty_layer_fallback_keeps_valid_pronunciation(self):
+        # observed stream nowhere near the stored span: every start is
+        # filtered, the layer empties, fallback must not crash with
+        # pi=None (Aretha "Think", dec 22 sung sample)
+        [r] = align_words([word("moon", "m u n", 0.0, 0.3)],
+                          obs("m u n".split(), start=5.0))
+        self.assertIn(r.flag, ("mismatch", "unverifiable"))
+        self.assertEqual(r.chosen_pronunciation, 0)
+        self.assertEqual(r.expected, ("m", "u", "n"))
+
     def test_closest_of_n_recorded(self):
         w = word("read", None, 0.0, 0.3,
                  prons=[("r", "i", "d"), ("r", "ɛ", "d")])

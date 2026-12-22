@@ -340,10 +340,51 @@ thresholds in code are provisional (ok ≥0.72, mismatch <0.55, bleed
 edge missing with ≥50% recognizable) until oz labels that sample;
 flag precision is therefore not yet reported, per acceptance #2.
 
+### sung sample (dec 22 2026, oz's pick)
+
+5 demucs vocal stems, 248.7s audio, 574 words, sequential sweep:
+Glorb "Ocean's Eleven" (23.6s, 90w), Jello Biafra "Names for Bands"
+(26.2s, 65w), Glorb "White Christmas" (29.8s, 77w), Kevin Gates
+"Fuk Em" (29.8s, 90w), Aretha Franklin "Think" (139.4s, 252w).
+aggregate: ok 319 (55.6%), mismatch 147 (25.6%), truncated 73
+(12.7%), unverifiable 23 (4.0%), bleed-lead 11 (1.9%),
+bleed-tail 1 (0.2%). spoken sample for comparison (391w): ok
+81.8%, mismatch 7.2%, truncated 5.1%, bleed-lead 4.3%,
+unverifiable 1.5%, bleed-tail 0. cost 340.9s wall total, 1.37s
+wall per audio-second — far cheaper than dec 21's contended
+7–10s, so backfill arithmetic depends heavily on vm load; do not
+quote either number alone.
+
+per stem, the spread is the finding: Glorb/Jello rap-punk stems
+land 78–80% ok (mean score 0.83–0.86), Kevin Gates 48.9% ok
+(mean 0.61, mismatch 32.2%), Aretha 36.5% ok (mean 0.56,
+mismatch 38.9%, truncated 19.8%). melodic sung material is
+where the recognizer fails, exactly the purple shape at scale:
+Aretha "Think," @92.52 expected `θ ɪ ŋ k`, observed `æ`;
+"soul." @91.56 expected `s o l`, observed `a`; "freedom."
+@57.24 (1.78s held) expected `f r i d ə m`, observed
+`ʌ p e r b ʌ`. same stem, same word, clean instances exist
+("Think" @93.72 scores 1.0), so mismatch on sung stems is
+mostly recognizer deafness, not bad cuts — a `sung-suspect`
+distinction or artist-level prior would earn its keep before
+any ranking use. bleed-tail stayed near-zero even sung (1/574:
+Kevin Gates "in," @10.28, tail `i ɪ`); bleed-lead examples look
+like real neighbour onsets (Jello "the" @18.06 lead `k t s`,
+Glorb "beautiful" @8.20 lead `ð ə`).
+
+one bug found and fixed by this sample: alignment drift could
+empty a layer and the fallback stored `pi=None` for a word with
+pronunciations, crashing the stem in results (Aretha first
+attempt). fallback now keeps a valid pronunciation index;
+regression test added. failure cost one stem, retry completed it.
+
+small sample caveat: 5 stems, one truly melodic singer. rates
+above are shape, not population numbers.
+
 ### owed
 
 1. oz calibration labeling -> real thresholds + precision numbers.
 2. full backfill decision (cost above; spoken-only vs model swap vs
    long sweep). sweep command is ready and resumable either way.
-3. sung-stem sample (bleed-tail / sung false-alarm rates unknown;
-   `sung-suspect` flag does not exist yet, per spec lean).
+3. `sung-suspect` handling before any ranking use: sung mismatch
+   is mostly recognizer deafness per the dec 22 sample.

@@ -328,8 +328,13 @@ def align_words(words: list, observed: list,
                     if k not in new_layer or cost < new_layer[k][0]:
                         new_layer[k] = (cost, (src, j, k, pi))
         if not new_layer:  # band empty and no entry: keep cheapest entry
+            # pi must stay a valid pronunciation index when the word has
+            # pronunciations (empty segment, scored as heard-nothing);
+            # None is reserved for unverifiable words. Aretha "Think"
+            # dec 22: alignment drift emptied a layer and pi=None
+            # crashed the whole stem in results.
             j, (cost, _) = min(layer.items(), key=lambda kv: kv[1][0])
-            new_layer = {j: (cost, (j, j, j, None))}
+            new_layer = {j: (cost, (j, j, j, 0 if prons else None))}
         layers.append(new_layer)
         layer = new_layer
 

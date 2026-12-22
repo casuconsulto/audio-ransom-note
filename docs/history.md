@@ -33,9 +33,13 @@ dsp engines, one interface, selectable per render/event — pick-by-ear
 
 measured dec 21 2026 on a heavily contended vm: ~7–10s wall per
 audio-second including alignment, so the 55.5h corpus is not an overnight
-sweep at current recognizer cost — see `phoneme-verification.md` in this
-directory for the sample numbers and what remains owed. thresholds are
-provisional until the calibration sample is hand-labeled.
+sweep at current recognizer cost. dec 22 sung sample (5 demucs stems,
+574 words) ran 1.37s wall per audio-second — load dominates either
+number. sung mismatch is mostly recognizer deafness: Aretha Franklin
+"Think" 36.5% ok / 38.9% mismatch vs 81.8% ok on the spoken sample;
+bleed-tail stayed near-zero (1/574). see `phoneme-verification.md` in
+this directory for the sample numbers and what remains owed. thresholds
+are provisional until the calibration sample is hand-labeled.
 
 ## web deployment (operator notes)
 
