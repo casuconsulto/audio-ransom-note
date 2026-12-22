@@ -151,6 +151,30 @@ authority; there is no dictionary on the vm). corpus v1: 1,457 unique
 words, 65.1% of the probe sayable. no "refrigerator", no "photosynthesis",
 no "hello" — but "bitch" 57 times.
 
+## phoneme verification (flag-only)
+
+spec + shipped notes: `docs/phoneme-verification.md`. bacalima's timed
+phoneme inventory (adapter subprocess, no tiling) is sequence-aligned
+against each vocal stem's expected words; per word a score and flag
+(`ok|bleed-lead|bleed-tail|truncated|mismatch|unverifiable`) land in
+`word_verification`, with `word.phonemes` as the observed mirror.
+nothing moves a boundary or changes ranking — flags sort a review
+queue for oz's ear. thresholds are provisional until the calibration
+sample is hand-labeled.
+
+```bash
+python3 -m ransom_note.verify sweep --limit 10   # resumable, spoken first
+python3 -m ransom_note.verify status
+python3 -m ransom_note.verify review --flag mismatch --word bitch
+python3 -m ransom_note.verify calibration --out <dir> --per-flag 25
+```
+
+ingest runs it as the fifth stage (`--no-verify` skips where the model
+is absent). measured dec 21 2026 on a heavily contended vm: ~7–10s
+wall per audio-second including alignment, so the 55.5h corpus is
+not an overnight sweep at current recognizer cost — see the spec doc
+for the sample numbers and what remains owed.
+
 ## web interface
 
 `web/server.py` — phone-first ui for the say driver at

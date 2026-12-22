@@ -6,7 +6,9 @@ word it claims to, bleed from neighbours included. this spec is the
 flag-only version oz chose the same day: sequence alignment, score,
 flag. no auto-adjusting boundaries.
 
-status: spec only, no code. supersedes the verification-pass proposal
+status: built dec 21 2026 (see "shipped" at the end); thresholds
+provisional, calibration labeling and the full backfill decision are
+owed. supersedes the verification-pass proposal
 at the end of `word-instance-quality.md` (re-transcribe with whisper
 and compare lemmas) — a phoneme recognizer with no language model is
 the better ear for this, because whisper's language model is exactly
@@ -268,3 +270,80 @@ schema was written; this is what it was for), but
 - does the aligned span ever get promoted to a boundary proposal
   (human-approved, per word or per class)? future spec if the flags
   prove precise; explicitly not this one.
+
+## shipped (dec 21 2026)
+
+built as spec'd, flag-only: `ransom_note/verify.py` (core: DP sequence
+alignment with soft span prior + hard 0.5s band, closest-of-N
+pronunciations recorded per word, lead/tail bleed + missing + aligned
+span, provisional thresholds in `Thresholds`), `ransom_note/
+_phoneme_worker.py` (adapter: bacalima inventory only, subprocess in
+the transcribe venv, no tiling anywhere), `word_verification` table +
+`word.phonemes` mirror, fifth ingest stage (skip-if-done, `--no-verify`
+opt-out), resumable sweep (spoken first, per-stem checkpoint in
+`ingest_stage`, failure costs one stem), review queue by flag/word
+with optional isolated cuts, calibration sample generator (manifest
+written before cuts render). canonicalization/substitution costs are
+loaded from bacalima's `phonemes.py` file — one owner, no copy.
+
+proof level: unit + fixture + fake-adapter integration tests
+(144 tests total, 1 skipped integration), plus a real sample run and
+real window checks below. no boundary/ranking/coverage behavior
+changed.
+
+### measured sample (dec 21 2026, heavily contended vm, load 12–21)
+
+first spoken stems, shortest first. 2 stems completed end-to-end
+(exurb1a, 35s + 75s audio, 391 words) before adapter failures on the
+next 3 (empty stderr, worker rss ~2gb — oom-kill shape under
+contention; returncode is now recorded in the failure detail).
+flag distribution on the 391: ok 320 (81.8%), mismatch 28 (7.2%),
+truncated 20 (5.1%), bleed-lead 17 (4.3%), unverifiable 6 (1.5%),
+bleed-tail 0. no bleed-tail in clean spoken material is plausible
+(tails align to the next word) but unproven until sung stems run.
+
+cost, measured: 240s wall for 35s audio and 727s for 75s audio,
+alignment included — roughly 7–10s wall per audio-second under that
+contention, adapter-dominated (align 32–44s of it before pruning).
+the spec's "~2s per audio-second, overnight corpus" estimate does
+not survive contact: 307 vocal stems / 55.5h audio (160 spoken /
+45.1h, 147 demucs / 10.5h) is days-to-weeks of wall at measured
+rates, not a night. full backfill was NOT launched. options when
+oz decides: spoken-only subset, a smaller/faster phoneme model, or
+accepting a long resumable sweep. the sweep is ready and resumes
+where it stopped (failed stems retry first).
+
+two cost traps found by measuring: lexicon lookup must be indexed
+(`lower(word)=?` full-scanned ipa-repo at ~66s/word; `word=?` is
+0.01s), and alignment needs its band/pruning (unpruned DP was
+32–44s/stem under load).
+
+### known-instance checks (real audio, windowed)
+
+full-stem runs of the Tommy/Glorb stems were not done (cost above);
+instead 6s windows around the instances, same adapter + alignment:
+Tommy Wright III "bitch" @46.84 (the mislabel) flags **mismatch**,
+score 0.59, expected `b ɪ tʃ`, observed `t i t`. clear Glorb "bitch"
+(KFC @36.56) flags **ok**, score 0.92, observed `p ɪ tʃ`. raw:
+`~/workspace/proactivity/ransom-bacalima-proof/tommy-glorb-window-check.json`.
+the stored-rows integration test (`RANSOM_VERIFY_INTEGRATION=1`)
+asserts the same once those stems are verified in a sweep.
+
+### calibration
+
+sample generated from the verified stems: 93 instances
+(bleed-lead 17, mismatch 25, ok 25, truncated 20, unverifiable 6)
+with isolated cuts and blank labels at
+`~/workspace/proactivity/ransom-bacalima-proof/calibration-sample/`.
+thresholds in code are provisional (ok ≥0.72, mismatch <0.55, bleed
+≥2 edge phonemes at mean conf ≥0.30 with core ≥0.55, truncated =
+edge missing with ≥50% recognizable) until oz labels that sample;
+flag precision is therefore not yet reported, per acceptance #2.
+
+### owed
+
+1. oz calibration labeling -> real thresholds + precision numbers.
+2. full backfill decision (cost above; spoken-only vs model swap vs
+   long sweep). sweep command is ready and resumable either way.
+3. sung-stem sample (bleed-tail / sung false-alarm rates unknown;
+   `sung-suspect` flag does not exist yet, per spec lean).
