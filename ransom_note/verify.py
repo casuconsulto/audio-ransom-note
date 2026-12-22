@@ -92,8 +92,8 @@ class Thresholds:
     prior_weight: float = 1.5       # cost per second outside stored span
     prior_slack_s: float = 0.05
     prior_cap: float = 1.0          # per phoneme
-    band_s: float = 1.0             # hard window around stored span
-    max_extra_phonemes: int = 8     # segment length cap over expected
+    band_s: float = 0.5             # hard window around stored span
+    max_extra_phonemes: int = 4     # segment length cap over expected
 
 
 PROVISIONAL = Thresholds()
@@ -245,6 +245,28 @@ def align_words(words: list, observed: list,
     soft prior (cost grows outside the span) inside a hard time band,
     so alignment cannot drift a phrase to find a prettier match."""
     pm = phonemes_module()
+    _sub_cache: dict = {}
+
+    def sub_cost(a, b):
+        key = (a, b)
+        v = _sub_cache.get(key)
+        if v is None:
+            v = pm.sub_cost(a, b)
+            _sub_cache[key] = v
+        return v
+
+    def edit_dist(expected, seg_ipa):
+        # same recurrence as bacalima edit_distance, cached sub_costs;
+        # alignment DP calls this ~1000x/word, function-call cost matters
+        prev = [j * th.indel for j in range(len(seg_ipa) + 1)]
+        for i, ta in enumerate(expected, 1):
+            cur = [i * th.indel] + [0.0] * len(seg_ipa)
+            for j, tb in enumerate(seg_ipa, 1):
+                cur[j] = min(prev[j] + th.indel, cur[j - 1] + th.indel,
+                             prev[j - 1] + sub_cost(ta, tb))
+            prev = cur
+        return prev[-1]
+
     obs_starts = [o.start_s for o in observed]
     n_obs = len(observed)
 
@@ -284,6 +306,10 @@ def align_words(words: list, observed: list,
         new_layer: dict[int, tuple] = {}
         prons = word.pronunciations
         for j, (base_cost, src) in starts.items():
+            if j < n_obs and observed[j].start_s > word.end_s + 0.1:
+                continue  # a word's segment cannot start after it ended
+            if j < n_obs and observed[j].start_s < word.start_s - 0.4:
+                continue  # lead bleed beyond 0.4s is the neighbour's
             if not prons:
                 # unverifiable: consume nothing; observed phonemes in
                 # its span stay unassigned (attributed later as mirror)
@@ -292,10 +318,10 @@ def align_words(words: list, observed: list,
                 continue
             for pi, pron in enumerate(prons):
                 max_len = min(len(pron) + th.max_extra_phonemes, hi - j)
-                for seg_len in range(max_len + 1):
+                min_len = 0  # heavy truncation can leave almost nothing
+                for seg_len in range(min_len, max_len + 1):
                     seg = observed[j:j + seg_len]
-                    dist = pm.edit_distance(
-                        pron, tuple(o.ipa for o in seg))
+                    dist = edit_dist(pron, tuple(o.ipa for o in seg))
                     cost = base_cost + dist + sum(
                         prior(word, o) for o in seg)
                     k = j + seg_len
@@ -510,7 +536,8 @@ class BacalimaAdapter:
             capture_output=True, text=True, timeout=3600)
         if proc.returncode != 0:
             raise RuntimeError(
-                f"phoneme adapter failed: {proc.stderr[-2000:]}")
+                f"phoneme adapter failed rc={proc.returncode}: "
+                f"{proc.stderr[-2000:]}")
         data = json.loads(tmp_out.read_text())
         tmp_out.unlink(missing_ok=True)
         return data
@@ -772,25 +799,37 @@ def calibration_sample(conn, blobs: BlobStore, out_dir: Path,
                       "lead_bleed", "tail_bleed", "missing")}
             entry["label"] = ""  # oz: ok | bleed | truncated | mislabel | sung-false-alarm
             if render_cuts:
-                cut = out_dir / "cuts" / (
-                    f"{flag}-{i:03d}-{normalize_word(row['text'])}.wav")
-                try:
-                    render_cut(conn, blobs, row, cut)
-                    entry["cut"] = str(cut.relative_to(out_dir))
-                except Exception as e:
-                    entry["cut_error"] = str(e)[:200]
+                entry["cut"] = str(Path("cuts") / (
+                    f"{flag}-{i:03d}-{normalize_word(row['text'])}.wav"))
+            entry["_row"] = row
             manifest.append(entry)
-    (out_dir / "manifest.json").write_text(
-        json.dumps(manifest, indent=1, ensure_ascii=False))
-    with open(out_dir / "manifest.csv", "w", newline="") as f:
-        writer = csv.DictWriter(
-            f, fieldnames=["flag", "score", "text", "artist", "title",
-                           "start_s", "expected_phonemes",
-                           "observed_phonemes", "lead_bleed", "tail_bleed",
-                           "missing", "cut", "label"],
-            extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(manifest)
+    # manifest first: partial progress — a killed cut render still
+    # leaves the sample list (keep partial progress, always)
+    def write_manifest():
+        clean = [{k: v for k, v in m.items() if k != "_row"}
+                 for m in manifest]
+        (out_dir / "manifest.json").write_text(
+            json.dumps(clean, indent=1, ensure_ascii=False))
+        with open(out_dir / "manifest.csv", "w", newline="") as f:
+            writer = csv.DictWriter(
+                f, fieldnames=["flag", "score", "text", "artist", "title",
+                               "start_s", "expected_phonemes",
+                               "observed_phonemes", "lead_bleed",
+                               "tail_bleed", "missing", "cut", "label"],
+                extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(clean)
+    write_manifest()
+    if render_cuts:
+        for entry in manifest:
+            try:
+                render_cut(conn, blobs, entry["_row"],
+                           out_dir / entry["cut"])
+            except Exception as e:
+                entry["cut_error"] = str(e)[:200]
+        write_manifest()
+    for entry in manifest:
+        entry.pop("_row", None)
     return {"sampled": len(manifest),
             "by_flag": dict(Counter(m["flag"] for m in manifest)),
             "out_dir": str(out_dir)}
