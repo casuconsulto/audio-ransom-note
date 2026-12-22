@@ -177,10 +177,12 @@ class PronunciationLexicon:
             forms.append(word[:-3] + "ing")
         prons: list = []
         for form in forms:
+            # indexed lookup only: lower(word)=? full-scans 974k
+            # entries (~66s/word measured dec 21); word=? is 0.01s
             rows = self._connect().execute(
                 "select phoneme_str from entries "
-                "where language='en' and lower(word)=? order by variant",
-                (form,)).fetchall()
+                "where language='en' and word in (?,?) order by variant",
+                (form, form.capitalize())).fetchall()
             for (ps,) in rows:
                 canon = pm.canonical_seq(ps.split())
                 if canon and canon not in prons:
