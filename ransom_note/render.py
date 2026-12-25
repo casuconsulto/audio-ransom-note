@@ -133,7 +133,7 @@ def render(edl: Edl, blob_dir: Path) -> tuple[np.ndarray, dict]:
         applied_gain = e.gain_db
         if edl.loudness_match and host_ref_db is not None:
             applied_gain += (host_ref_db + edl.intruder_offset_db) - dsp.rms_db(seg)
-        seg = seg * dsp.db_to_lin(applied_gain)
+        seg *= dsp.db_to_lin(applied_gain)  # in-place: no copy per word
         # extend mode: tail already cut at decay (or crossfaded at the
         # join); a long post fade here re-clips final consonants
         # (dec 13 2026). cap it at 5ms, just de-clicking.
@@ -177,7 +177,9 @@ def render(edl: Edl, blob_dir: Path) -> tuple[np.ndarray, dict]:
                   int((p["at_s"] + p["core_duration_s"]) * sr), p["duck_db"])
                  for p in placed]
         env = dsp.duck_envelope(len(bed), sr, spans)
-        mix[:len(bed)] += bed * env[:, None]
+        for lo in range(0, len(bed), dsp.BLOCK_FRAMES):
+            hi = min(len(bed), lo + dsp.BLOCK_FRAMES)
+            mix[lo:hi] += bed[lo:hi] * env[lo:hi, None]
     # boundary-extend joins: consecutive sequential slices with
     # gap <= 0 overlap by (tail extension + pre-roll); equal-power
     # crossfade that overlap instead of butt-joining two edge fades.
@@ -204,12 +206,12 @@ def render(edl: Edl, blob_dir: Path) -> tuple[np.ndarray, dict]:
             mix[lo:hi] += audio[lo - start:hi - start]
     # master: loudness normalize to target rms, then true-peak ceiling
     pre_rms = dsp.rms_db(mix)
-    mix = mix * dsp.db_to_lin(edl.master_target_rms_db - pre_rms)
+    mix *= dsp.db_to_lin(edl.master_target_rms_db - pre_rms)
     tp = dsp.true_peak_db(mix)
     ceiling_gain = 0.0
     if tp > edl.true_peak_ceiling_db:
         ceiling_gain = edl.true_peak_ceiling_db - tp
-        mix = mix * dsp.db_to_lin(ceiling_gain)
+        mix *= dsp.db_to_lin(ceiling_gain)
     report = {
         "title": edl.title, "edl_hash": edl.hash(),
         "distribution_intent": edl.distribution_intent,
@@ -232,6 +234,7 @@ def render(edl: Edl, blob_dir: Path) -> tuple[np.ndarray, dict]:
             f"({edl.host['external_id']}, {edl.host['rights_class']}, host bed)"}
             if edl.host else set())),
     }
+    dsp.malloc_trim()
     return mix, report
 
 

@@ -9,6 +9,7 @@ WorkingDirectory=/srv/projects/ransom
 Environment=RANSOM_ROOT=/srv/projects/ransom
 Environment=RANSOM_PORT=8077
 EnvironmentFile=/srv/projects/ransom/.env
+Environment=MALLOC_ARENA_MAX=2
 ExecStart=/usr/bin/python3 /srv/projects/ransom/web/server.py
 Restart=on-failure
 RestartSec=3

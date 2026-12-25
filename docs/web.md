@@ -11,8 +11,13 @@ phone browser
   -> caddy (cloudzy box, tls)
        ransom.casuconsulto.click          \
        ransom.preview.casuconsulto.click   > reverse_proxy 127.0.0.1:8077
-  -> web/server.py (stdlib http, systemd unit ransom.service)
-       imports ransom_note.say / coverage / render in-process
+  -> web/server.py (stdlib http, systemd unit ransom.service;
+       also a lazy-python-host tenant via web/tenant.py, cap 40mb)
+       api only: auth, shell, coverage/flag/corpus reads.
+       say spawns web/render_worker.py (K subprocess, one at a
+       time via flock) — choose+render+numpy live there and exit
+       with it, so the api footprint is not the largest render
+       ever (one-box wave 3; chunked dsp, MALLOC_ARENA_MAX=2)
        ransom.db + blobs/ + renders/ live in /srv/projects/ransom
 ```
 

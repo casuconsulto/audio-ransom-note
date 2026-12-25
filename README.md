@@ -64,7 +64,12 @@ ransom_note/   the python package (stdlib-only core)
   coverage.py  what the corpus can say
   verify.py    phoneme verification (flag-only review queue)
   dsp.py       time-stretch/repitch engines
-web/           phone-first web ui for the say driver (passcode-gated)
+web/           phone-first web ui + api for the say driver
+               (passcode-gated). server.py is the api tenant
+               (stdlib only, cap 40mb in the lazy python host);
+               render_worker.py is the K subprocess that does
+               choose+render and exits; tenant.py adapts the api
+               to the lazy host's /ransom prefix
 examples/      annotated proof edls
 tools/         corpus manifest / acquisition helpers
 docs/          timing model, web architecture, phoneme verification,

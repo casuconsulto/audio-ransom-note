@@ -9,10 +9,11 @@ WorkingDirectory=/srv/projects/ransom-preview
 Environment=RANSOM_ROOT=/srv/projects/ransom-preview
 Environment=RANSOM_PORT=8086
 EnvironmentFile=/srv/projects/ransom-preview/.env
+Environment=MALLOC_ARENA_MAX=2
 ExecStart=/usr/bin/python3 /srv/projects/ransom-preview/web/server.py
 Restart=on-failure
 RestartSec=3
-MemoryMax=384M
+MemoryMax=192M
 
 [Install]
 WantedBy=multi-user.target

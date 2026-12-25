@@ -24,11 +24,31 @@ ratio > 1 means longer (slower). all engines deterministic.
 """
 from __future__ import annotations
 
+import ctypes
+import gc
+import os
 import subprocess
 import wave
 from pathlib import Path
 
 import numpy as np
+
+# one-box cap work (wave 3): every whole-mix operation runs in
+# blocks of this many frames so a 60-word render's transient is
+# block-sized, not mix-sized x4 float64 (heap inspection
+# 2026-12-23: true-peak fallback alone was ~7mb per second).
+BLOCK_FRAMES = 1 << 15
+
+
+def malloc_trim() -> None:
+    """gc + return freed arena pages to the os. render transients
+    otherwise stay resident (then swapped) for the life of the
+    process — footprint = historical peak, not live data."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
 
 
 def decode(path: Path, sr: int, start_s: float = 0.0,
@@ -76,20 +96,27 @@ def encode_mp3(src: Path, dst: Path, bitrate: str = STEM_MP3_BITRATE) -> Path:
 
 
 def write_wav(path: Path, x: np.ndarray, sr: int) -> None:
-    """16-bit pcm wav. deterministic bytes for deterministic input."""
-    pcm = np.clip(x, -1.0, 1.0)
-    pcm = (pcm * 32767.0).astype("<i2")
+    """16-bit pcm wav, streamed in blocks (no whole-mix clip /
+    multiply / astype copies). deterministic bytes."""
     with wave.open(str(path), "wb") as w:
         w.setnchannels(x.shape[1])
         w.setsampwidth(2)
         w.setframerate(sr)
-        w.writeframes(pcm.tobytes())
+        for lo in range(0, len(x), BLOCK_FRAMES):
+            block = np.clip(x[lo:lo + BLOCK_FRAMES], -1.0, 1.0)
+            block *= 32767.0
+            w.writeframes(block.astype("<i2").tobytes())
 
 
 def rms_db(x: np.ndarray) -> float:
+    """blockwise: float64 accumulation, no whole-mix float64 copy."""
     if x.size == 0:
         return -120.0
-    r = float(np.sqrt(np.mean(x.astype(np.float64) ** 2)))
+    ss = 0.0
+    for lo in range(0, len(x), BLOCK_FRAMES):
+        block = x[lo:lo + BLOCK_FRAMES].astype(np.float64)
+        ss += float(np.sum(block * block))
+    r = float(np.sqrt(ss / x.size))
     return 20 * np.log10(r) if r > 0 else -120.0
 
 
@@ -103,12 +130,12 @@ def choose_cut(x: np.ndarray, sr: int, lo_s: float, hi_s: float) -> float:
     mono sum. spec §4.3/§8.2 — the handle is negotiable, use evidence."""
     lo, hi = int(lo_s * sr), int(hi_s * sr)
     lo, hi = max(0, lo), min(len(x), max(lo + 1, hi))
-    mono = x[lo:hi].mean(axis=1).astype(np.float64)
+    mono = x[lo:hi].mean(axis=1, dtype=np.float32)
     win = max(1, int(0.005 * sr))
     if len(mono) <= win:
         idx = int(np.argmin(np.abs(mono)))
     else:
-        energy = np.convolve(mono ** 2, np.ones(win) / win, mode="valid")
+        energy = np.convolve(mono ** 2, np.ones(win, dtype=np.float32) / win, mode="valid")
         idx = int(np.argmin(energy)) + win // 2
     # snap to zero crossing within +-2ms
     span = int(0.002 * sr)
@@ -146,40 +173,66 @@ def duck_envelope(n: int, sr: int, spans: list[tuple[int, int, float]],
                   attack_ms: float = 30.0, release_ms: float = 120.0) -> np.ndarray:
     """host-bed gain envelope: duck by span db inside each (start, end)
     sample span, smoothed attack/release (spec §8.7)."""
-    env = np.ones(n, dtype=np.float64)
+    env = np.ones(n, dtype=np.float32)
     for start, end, db in spans:
         if db <= 0:
             continue
         target = db_to_lin(-db)
         a, r = int(attack_ms / 1000 * sr), int(release_ms / 1000 * sr)
         s0, s1 = max(0, start - a), min(n, end + r)
-        seg = np.full(s1 - s0, target)
+        seg = np.full(s1 - s0, target, dtype=np.float32)
         if start > s0:
-            seg[:start - s0] = np.linspace(1.0, target, start - s0)
+            seg[:start - s0] = np.linspace(1.0, target, start - s0, dtype=np.float32)
         if end < s1:
-            seg[end - s0:] = np.linspace(target, 1.0, s1 - end)
+            seg[end - s0:] = np.linspace(target, 1.0, s1 - end, dtype=np.float32)
         env[s0:s1] = np.minimum(env[s0:s1], seg)
-    return env.astype(np.float32)
+    return env
 
 
 def true_peak_db(x: np.ndarray, oversample: int = 4) -> float:
-    """inter-sample peak estimate via polyphase oversampling.
-
-    scipy when available; numpy linear-interp fallback where it
-    isn't (the cloudzy box runs the web service without scipy —
-    dec 12, 2026; interp underestimates slightly, ceiling still
-    conservative enough at -1db)."""
+    """inter-sample peak estimate via polyphase oversampling,
+    blockwise with a halo so the 4x upsampled mix is never
+    materialized whole (the 2026-12-23 heap peak: ~7mb/s float64
+    on the no-scipy fallback). scipy when available; numpy linear
+    interp fallback where it isn't (cloudzy runs without scipy;
+    interp underestimates slightly, ceiling still conservative
+    enough at -1db)."""
     if x.size == 0:
         return -120.0
-    try:
-        from scipy.signal import resample_poly
-        up = resample_poly(x.astype(np.float64), oversample, 1, axis=0)
-    except ImportError:
-        n = x.shape[0]
-        pos = np.linspace(0, n - 1, n * oversample)
-        up = np.stack([np.interp(pos, np.arange(n), x[:, c])
-                       for c in range(x.shape[1])], axis=1)
-    peak = float(np.max(np.abs(up))) if up.size else 0.0
+    n = x.shape[0]
+    halo = 64
+    # scipy is opt-in: importing it costs ~40mb resident in the
+    # render worker, and the canonical box never had it — interp
+    # is the mastering the live renders already use. set
+    # RANSOM_TRUE_PEAK_SCIPY=1 for the polyphase estimate.
+    resample_poly = None
+    if os.environ.get("RANSOM_TRUE_PEAK_SCIPY") == "1":
+        try:
+            from scipy.signal import resample_poly
+        except ImportError:
+            resample_poly = None
+    peak = 0.0
+    for lo in range(0, n, BLOCK_FRAMES):
+        hi = min(n, lo + BLOCK_FRAMES)
+        a, b = max(0, lo - halo), min(n, hi + halo)
+        if resample_poly is not None:
+            up = resample_poly(x[a:b].astype(np.float64),
+                               oversample, 1, axis=0)
+            # trim the halo's upsampled frames; edges keep theirs
+            t0 = (lo - a) * oversample
+            t1 = t0 + (hi - lo) * oversample
+            up = up[t0:t1]
+        else:
+            # same global interp grid as the old whole-mix version,
+            # evaluated one block at a time in float32
+            steps = (hi - lo) * oversample
+            pos = (np.arange(steps, dtype=np.float64)
+                   + lo * oversample) * (n - 1) / max(1, n * oversample - 1)
+            idx = np.arange(a, b, dtype=np.float64)
+            up = np.stack([np.interp(pos, idx, x[a:b, c])
+                           for c in range(x.shape[1])], axis=1)
+        if up.size:
+            peak = max(peak, float(np.max(np.abs(up))))
     return 20 * np.log10(peak) if peak > 0 else -120.0
 
 
@@ -308,13 +361,13 @@ def stretch_and_pitch(engine: str, x: np.ndarray, sr: int, ratio: float,
 
 def _window_rms_db(x: np.ndarray, sr: int, win_ms: float = 5.0) -> np.ndarray:
     """rms db per non-overlapping window of the mono sum."""
-    mono = x.mean(axis=1).astype(np.float64) if x.ndim == 2 else x.astype(np.float64)
+    mono = x.mean(axis=1, dtype=np.float32) if x.ndim == 2 else x.astype(np.float32)
     win = max(1, int(win_ms / 1000 * sr))
     n = len(mono) // win
     if n == 0:
         return np.array([-120.0])
     frames = mono[:n * win].reshape(n, win)
-    rms = np.sqrt(np.mean(frames ** 2, axis=1))
+    rms = np.sqrt(np.sum(frames ** 2, axis=1, dtype=np.float64) / win)
     return 20 * np.log10(np.maximum(rms, 1e-9))
 
 

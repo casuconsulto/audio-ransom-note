@@ -22,6 +22,13 @@ env:
                         guest passcode (optional; oz dec 13 2026, one
                         he can give his child without sharing his own)
   RANSOM_PORT           listen port (default 8077, localhost via caddy)
+  RANSOM_CODE_ROOT      code tree (web/ + ransom_note/) when it differs
+                        from RANSOM_ROOT (data: db/blobs/renders) —
+                        the lazy-tenant layout on ec2 (wave 3)
+  RANSOM_TENANT         1 when running as a lazy-python-host tenant:
+                        env comes from the router assertion
+                        (CASU_ENV), no switch fetch, no preview-shell
+                        fetch, say renders in a K subprocess
   RANSOM_SERVICE_TOKEN  shared secret for server-to-server callers
                         (mu's /ransom command, dec 14 2026). sent as
                         X-Ransom-Service-Token or Authorization: Bearer.
@@ -35,6 +42,8 @@ import hmac
 import json
 import os
 import re
+import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -66,9 +75,54 @@ _SAY_LOCK = threading.Lock()
 _LOGIN_FAILS: dict[str, list[float]] = {}
 
 
+# --- dynamic config ---------------------------------------------------
+# module constants above are import-time defaults for the standalone
+# unit. as a lazy tenant the module is imported before its per-env
+# environ exists (host os-shim), so every config read at request
+# time goes through these getters: instance environ first, import
+# default second. tests that poke module attrs keep working while
+# the corresponding env var is unset.
+
+def root() -> Path:
+    return Path(os.environ.get("RANSOM_ROOT") or ROOT)
+
+
+def code_root() -> Path:
+    return Path(os.environ.get("RANSOM_CODE_ROOT") or ROOT)
+
+
+def web_dir() -> Path:
+    return code_root() / "web"
+
+
+def tenant_mode() -> bool:
+    return os.environ.get("RANSOM_TENANT") == "1"
+
+
+def _hash(name: str, default: str) -> str:
+    return (os.environ.get(name) or default).strip().lower()
+
+
+def passcode_hash() -> str:
+    return _hash("RANSOM_PASSCODE_HASH", PASSCODE_HASH)
+
+
+def guest_hash() -> str:
+    return _hash("RANSOM_GUEST_PASSCODE_HASH", GUEST_PASSCODE_HASH)
+
+
+def guest2_hash() -> str:
+    return _hash("RANSOM_GUEST2_PASSCODE_HASH", GUEST2_PASSCODE_HASH)
+
+
+def service_token() -> str:
+    return (os.environ.get("RANSOM_SERVICE_TOKEN")
+            or SERVICE_TOKEN).strip()
+
+
 def _session_secret() -> bytes:
     return (os.environ.get("RANSOM_SESSION_SECRET")
-            or PASSCODE_HASH or "unset").encode()
+            or passcode_hash() or "unset").encode()
 
 
 def make_session(now: float | None = None) -> str:
@@ -106,6 +160,9 @@ def switch_mode(now: float | None = None, fetch=None) -> str:
     """budget switch mode for ransom, cached 30s, fail-open prod.
     canonical serves preview when oz flips the switch (dec 13 2026);
     a budget outage must never take the page down with it."""
+    if tenant_mode():
+        return "preview" if os.environ.get("CASU_ENV") in (
+            "preview", "dev") else "prod"
     now = time.time() if now is None else now
     with _SWITCH_LOCK:
         if now - _SWITCH_CACHE["at"] < 30:
@@ -114,7 +171,9 @@ def switch_mode(now: float | None = None, fetch=None) -> str:
     try:
         if fetch is None:
             import urllib.request
-            with urllib.request.urlopen(SWITCH_URL, timeout=3) as r:
+            with urllib.request.urlopen(
+                    os.environ.get("RANSOM_SWITCH_URL") or SWITCH_URL,
+                    timeout=3) as r:
                 data = json.loads(r.read())
         else:
             data = fetch()
@@ -143,7 +202,10 @@ def preview_asset(path: str, now: float | None = None,
     gap shipped dec 13 2026 (oz caught canonical serving old shell
     while headers said preview). preview instance serves itself
     locally, never fetches (no loop)."""
-    if PORT == 8086 and fetch is None:
+    if tenant_mode():
+        return None  # tenant shell is the local build, by env
+    if int(os.environ.get("RANSOM_PORT") or PORT) == 8086 \
+            and fetch is None:
         return None
     now = time.time() if now is None else now
     with _SHELL_LOCK:
@@ -154,7 +216,8 @@ def preview_asset(path: str, now: float | None = None,
         if fetch is None:
             import urllib.request
             req = urllib.request.Request(
-                PREVIEW_SHELL_URL + path,
+                (os.environ.get("RANSOM_PREVIEW_SHELL_URL")
+                 or PREVIEW_SHELL_URL) + path,
                 headers={"Host": "ransom.preview.casuconsulto.click"})
             with urllib.request.urlopen(req, timeout=3) as r:
                 body = r.read()
@@ -165,6 +228,8 @@ def preview_asset(path: str, now: float | None = None,
     except Exception:
         return None  # fail-open to local shell
     with _SHELL_LOCK:
+        if len(_SHELL_CACHE) > 16:
+            _SHELL_CACHE.clear()  # bounded: shell+og+assets only
         _SHELL_CACHE[path] = (now, body)
     return body
 
@@ -175,7 +240,7 @@ def shell_bytes(mode: str, fetch=None) -> bytes:
     if mode == "preview":
         body = preview_asset("/", fetch=fetch)
     if body is None:
-        body = (WEB / "index.html").read_bytes()
+        body = (web_dir() / "index.html").read_bytes()
     return body.replace(b"__RANSOM_SERVER_MODE__", mode.encode())
 
 
@@ -221,8 +286,7 @@ def passcode_ok(passcode: str) -> bool:
         return False
     got = hashlib.sha256(passcode.strip().encode()).hexdigest()
     ok = False
-    for want in (PASSCODE_HASH, GUEST_PASSCODE_HASH,
-                 GUEST2_PASSCODE_HASH):
+    for want in (passcode_hash(), guest_hash(), guest2_hash()):
         if want:
             ok = hmac.compare_digest(got, want) or ok
     return ok
@@ -232,9 +296,10 @@ def service_token_ok(presented: str | None) -> bool:
     """constant-time check of a presented service token. disabled
     (always False) when RANSOM_SERVICE_TOKEN is unset, so deploying
     this code before provisioning the secret opens nothing."""
-    if not SERVICE_TOKEN or not presented:
+    token = service_token()
+    if not token or not presented:
         return False
-    return hmac.compare_digest(presented.strip(), SERVICE_TOKEN)
+    return hmac.compare_digest(presented.strip(), token)
 
 
 def service_rate_ok(now: float | None = None) -> bool:
@@ -253,114 +318,49 @@ def say_sentence(text: str, gap: float = 0.0, engine: str = "rubberband",
                  seed: int = 0, artist: str | None = None,
                  boundary_extend: bool = True, timing: str = "model",
                  speechiness: float = 1.0) -> dict:
-    """run the say pipeline in-process; returns the api payload.
+    """run the say pipeline in the K render subprocess
+    (web/render_worker.py); returns the api payload.
 
-    missing words are silently skipped in the audio (oz's rule) and
-    named in the payload. raises ValueError with a user-facing
-    message on bad input / nothing sayable.
+    wave 3 cap work: this api process is the lazy-module tenant
+    (cap 40mb) and never imports numpy/say/render — the worker
+    does choose+render and exits, returning its arena. missing
+    words are silently skipped in the audio (oz's rule) and named
+    in the payload. raises ValueError with a user-facing message
+    on bad input / nothing sayable, RuntimeError on worker crash.
     """
-    import sys
-    sys.path.insert(0, str(ROOT))
-    from ransom_note import db as dbmod
-    from ransom_note import dsp
-    from ransom_note.edl import ENGINES, resolve
-    from ransom_note.render import render, store_edl
-    from ransom_note.flags import flags_path_for, load_flags
-    from ransom_note.say import build_edl, choose, parse_input
-
-    if engine not in ENGINES:
+    if engine not in ("rubberband", "ffmpeg", "phasevocoder"):
         raise ValueError(f"unknown engine: {engine}")
-    parsed = parse_input(text or "")  # WordParamError -> 400 upstream
-    tokens = [p.token for p in parsed]
-    if not tokens:
+    if not (text or "").strip():
         raise ValueError("nothing to say: no words in input")
-    if len(tokens) > 60:
-        raise ValueError("too long: 60 words max per render")
+    req = {"root": str(root()), "text": text, "gap": gap,
+           "engine": engine, "pitch": pitch, "pitch_vary": pitch_vary,
+           "seed": seed, "artist": artist,
+           "boundary_extend": boundary_extend, "timing": timing,
+           "speechiness": speechiness}
+    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin",
+           "HOME": os.environ.get("HOME") or "/tmp",
+           "RANSOM_ROOT": str(root()),
+           "RANSOM_CODE_ROOT": str(code_root()),
+           "PYTHONPATH": str(code_root()),
+           "MALLOC_ARENA_MAX": "2",
+           "PYTHONUNBUFFERED": "1"}
+    if os.environ.get("RANSOM_RENDER_LOCK"):
+        env["RANSOM_RENDER_LOCK"] = os.environ["RANSOM_RENDER_LOCK"]
     with _SAY_LOCK:
-        return _say_locked(text, tokens, parsed, gap, engine, pitch,
-                           pitch_vary, seed, artist, boundary_extend,
-                           timing, speechiness, dbmod, dsp, resolve,
-                           render, store_edl, flags_path_for, load_flags,
-                           build_edl, choose)
-
-
-def _say_locked(text, tokens, parsed, gap, engine, pitch, pitch_vary,
-                seed, artist, boundary_extend, timing, speechiness,
-                dbmod, dsp, resolve, render, store_edl, flags_path_for,
-                load_flags, build_edl, choose) -> dict:
-    conn = dbmod.connect(ROOT / "ransom.db")
-    try:
-        return _say_with_conn(
-            conn, text, tokens, parsed, gap, engine, pitch, pitch_vary,
-            seed, artist, boundary_extend, timing, speechiness, dsp,
-            resolve, render, store_edl, flags_path_for, load_flags,
-            build_edl, choose)
-    finally:
-        conn.close()
-
-
-def _say_with_conn(conn, text, tokens, parsed, gap, engine, pitch,
-                   pitch_vary, seed, artist, boundary_extend, timing,
-                   speechiness, dsp, resolve, render, store_edl,
-                   flags_path_for, load_flags, build_edl, choose) -> dict:
-    import sys
-    sys.path.insert(0, str(ROOT))
-    from ransom_note.say import load_candidates_for
-    flags = load_flags(flags_path_for(ROOT / "ransom.db"))
-    # shuffle within quality shortlist (oz dec 18 2026); seed 0
-    # means "surprise me" — mint one and report it so the render
-    # is reproducible after the fact
-    if not seed:
-        import random
-        seed = random.randrange(1, 2**31)
-    choices = choose(
-        tokens,
-        load_candidates_for(
-            conn, tokens, params=[p.params for p in parsed],
-            artist_bias=artist or None,
-            wrong_ids={wid for wid, f in flags.items() if f.wrong},
-            seed=seed, shuffle=True),
-        seed=seed, artist_bias=artist or None,
-        puncts=[p.punct for p in parsed],
-        params=[p.params for p in parsed], flags=flags)
-    words = [{
-        "token": ch.token,
-        "skipped": ch.candidate is None,
-        "word_id": ch.candidate.word_id if ch.candidate else None,
-        "artist": ch.candidate.artist if ch.candidate else None,
-        "song": ch.candidate.song if ch.candidate else None,
-        "confidence": (round(ch.candidate.confidence, 2)
-                       if ch.candidate else None),
-        "flagged_fallback": ch.flagged_fallback,
-    } for ch in choices]
-    said = sum(1 for ch in choices if ch.candidate)
-    if not said:
-        raise ValueError("corpus can't say any of that")
-    edl = resolve(conn, build_edl(
-        text, choices, gap_s=gap, engine=engine, pitch=pitch,
-        pitch_vary=pitch_vary, seed=seed,
-        boundary_extend=boundary_extend, timing=timing,
-        speechiness=speechiness))
-    out = ROOT / "renders" / f"{edl.hash()}.wav"
-    report_path = out.with_suffix(".report.json")
-    with _RENDER_LOCK:
-        if not (out.exists() and report_path.exists()):
-            out.parent.mkdir(parents=True, exist_ok=True)
-            mix, report = render(edl, ROOT / "blobs")
-            dsp.write_wav(out, mix, edl.sample_rate)
-            report["edl_id"] = store_edl(conn, edl)
-            report_path.write_text(json.dumps(report, indent=2))
-        duration = json.loads(report_path.read_text())["duration_s"]
-    return {
-        "audio_url": f"/renders/{out.name}",
-        "duration_s": duration,
-        "coverage_pct": round(100.0 * said / len(choices)),
-        "said": said,
-        "total": len(choices),
-        "skipped": [ch.token for ch in choices if ch.candidate is None],
-        "words": words,
-        "seed": seed,
-    }
+        proc = subprocess.run(
+            [sys.executable,
+             str(code_root() / "web" / "render_worker.py")],
+            input=json.dumps(req), capture_output=True, text=True,
+            timeout=180, env=env)
+    lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+    if proc.returncode != 0 or not lines:
+        raise RuntimeError(
+            f"render worker rc={proc.returncode}: "
+            f"{proc.stderr.strip()[-500:]}")
+    payload = json.loads(lines[-1])
+    if payload.get("kind") == "value":
+        raise ValueError(payload["error"])
+    return payload
 
 
 def flag_word(word_id: str, verdict: str) -> dict:
@@ -370,10 +370,9 @@ def flag_word(word_id: str, verdict: str) -> dict:
     ransom.db itself, which corpus sync replaces vm -> box. raises
     ValueError on unknown verdict / word_id not in the corpus."""
     import sqlite3
-    import sys
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(code_root()))
     from ransom_note.flags import flags_path_for, record_flag
-    conn = sqlite3.connect(ROOT / "ransom.db")
+    conn = sqlite3.connect(root() / "ransom.db")
     try:
         row = conn.execute(
             "select w.lemma, a.name from word w"
@@ -383,7 +382,7 @@ def flag_word(word_id: str, verdict: str) -> dict:
         conn.close()
     if row is None:
         raise ValueError("unknown word_id")
-    stored = record_flag(flags_path_for(ROOT / "ransom.db"),
+    stored = record_flag(flags_path_for(root() / "ransom.db"),
                          word_id, verdict, source="web")
     return {"ok": True, "word_id": word_id, "verdict": verdict,
             "lemma": row[0], "artist": row[1],
@@ -391,11 +390,10 @@ def flag_word(word_id: str, verdict: str) -> dict:
 
 
 def coverage_payload() -> dict:
-    import sys
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(code_root()))
     from ransom_note import db as dbmod
     from ransom_note.coverage import coverage_stats
-    stats = coverage_stats(dbmod.connect(ROOT / "ransom.db"))
+    stats = coverage_stats(dbmod.connect(root() / "ransom.db"))
     stats["top_words"] = [list(t) for t in stats["top_words"]]
     return stats
 
@@ -403,7 +401,7 @@ def coverage_payload() -> dict:
 def corpus_payload() -> dict:
     """artists with their ingested songs (segment stage reached)."""
     import sqlite3
-    conn = sqlite3.connect(ROOT / "ransom.db")
+    conn = sqlite3.connect(root() / "ransom.db")
     try:
         rows = conn.execute(
             "select a.name, s.title from song s"
@@ -437,6 +435,10 @@ class Handler(BaseHTTPRequestHandler):
         # handler instance serves every request on one connection —
         # a cached env leaks the first request's mode to the rest
         # (caught live dec 13: canonical answered preview/host).
+        if tenant_mode():
+            mode = ("preview" if os.environ.get("CASU_ENV") in
+                    ("preview", "dev") else "prod")
+            return mode, "tenant", None
         return resolve_env(urlparse(self.path).query,
                            self.headers.get("Cookie"),
                            self.headers.get("Host"),
@@ -480,6 +482,29 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def _send_file(self, code: int, path: Path, ctype: str,
+                   extra: dict | None = None):
+        """streamed send: a 60-word wav is never read whole into
+        the api tenant's heap."""
+        mode, source, set_cookie = self._env()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(path.stat().st_size))
+        self.send_header("X-Robots-Tag", "noindex")
+        self.send_header("x-served-from", mode)
+        self.send_header("x-env-source", source)
+        if set_cookie:
+            self.send_header("Set-Cookie", set_cookie)
+        for k, v in self._cors().items():
+            self.send_header(k, v)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            with open(path, "rb") as f:
+                while chunk := f.read(65536):
+                    self.wfile.write(chunk)
 
     def _json(self, code: int, obj: dict, extra: dict | None = None):
         self._send(code, json.dumps(obj).encode(),
@@ -542,7 +567,7 @@ class Handler(BaseHTTPRequestHandler):
             if self._env()[0] == "preview":
                 body = preview_asset(path)
             if body is None:
-                f = WEB / "assets" / rel
+                f = web_dir() / "assets" / rel
                 if not f.is_file():
                     return self._json(404, {"error": "not found"})
                 body = f.read_bytes()
@@ -553,12 +578,12 @@ class Handler(BaseHTTPRequestHandler):
             if self._env()[0] == "preview":
                 body = preview_asset("/og-image.png")
             return self._send(
-                200, body or (WEB / "og-image.png").read_bytes(),
+                200, body or (web_dir() / "og-image.png").read_bytes(),
                 "image/png")
         if path == "/health":
             return self._json(200, {"ok": True, "service": "ransom"})
         if path == "/.deploy-token":
-            f = ROOT / ".deploy-token"
+            f = root() / ".deploy-token"
             if f.exists():
                 return self._send(200, f.read_bytes(), "text/plain")
             return self._send(404, b"no token\n", "text/plain")
@@ -576,11 +601,12 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             if not self._authed():
                 return self._json(401, {"error": "passcode required"})
-            f = ROOT / "renders" / f"{m.group(1)}.wav"
+            f = root() / "renders" / f"{m.group(1)}.wav"
             if not f.exists():
                 return self._json(404, {"error": "no such render"})
-            return self._send(200, f.read_bytes(), "audio/wav",
-                              {"Cache-Control": "private, max-age=86400"})
+            return self._send_file(
+                200, f, "audio/wav",
+                {"Cache-Control": "private, max-age=86400"})
         return self._json(404, {"error": "not found"})
 
     def do_HEAD(self):
@@ -595,10 +621,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/auth":
             ip = self.client_address[0]
             now = time.time()
+            if len(_LOGIN_FAILS) > 1024:
+                _LOGIN_FAILS.clear()  # bounded, fail-open reset
             fails = [t for t in _LOGIN_FAILS.get(ip, []) if now - t < 600]
             if len(fails) >= 10:
                 return self._json(429, {"error": "too many tries, wait"})
-            if not PASSCODE_HASH and not GUEST_PASSCODE_HASH:
+            if not passcode_hash() and not guest_hash():
                 return self._json(503, {"error": "auth not configured"})
             if not passcode_ok(str(body.get("passcode") or "")):
                 fails.append(now)
@@ -659,24 +687,24 @@ def main() -> int:
     # seconds on the live corpus, once at startup. failure here
     # must not take the page down — say just stays slow.
     try:
-        import sys
-        sys.path.insert(0, str(ROOT))
+        sys.path.insert(0, str(code_root()))
         from ransom_note import db as dbmod
-        conn = dbmod.connect(ROOT / "ransom.db")
+        conn = dbmod.connect(root() / "ransom.db")
         try:
             dbmod.ensure_say_indexes(conn)
         finally:
             conn.close()
     except Exception as exc:
         print(f"warning: say indexes not ensured: {exc!r}", flush=True)
-    if not SERVICE_TOKEN:
+    if not service_token():
         # dec 17-18 2026: driver env rewrite dropped the token and
         # mu's /ransom silently degraded to "passcode required".
         # loud in the journal from now on.
         print("warning: RANSOM_SERVICE_TOKEN unset — service auth "
               "(mu /ransom) disabled", flush=True)
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"ransom web on 127.0.0.1:{PORT}, root {ROOT}", flush=True)
+    port = int(os.environ.get("RANSOM_PORT") or PORT)
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    print(f"ransom web on 127.0.0.1:{port}, root {root()}", flush=True)
     srv.serve_forever()
     return 0
 
