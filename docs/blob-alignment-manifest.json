@@ -1,0 +1,230 @@
+{
+  "schema": 1,
+  "media_root_name": "music-audio",
+  "totals": {
+    "songs": 309,
+    "blobs": 603,
+    "blob_bytes": 6065491288,
+    "media_mp3_files": 2768,
+    "aligned_blobs": 12,
+    "aligned_bytes": 43671900
+  },
+  "songs_by_mix_alignment": {
+    "mix_byte_identical_in_media": 12,
+    "song_in_media_mix_bytes_differ": 112,
+    "song_absent_from_media": 185
+  },
+  "song_mix_bytes_by_alignment": {
+    "mix_byte_identical_in_media": 43671900,
+    "song_in_media_mix_bytes_differ": 1141444752,
+    "song_absent_from_media": 3675761668
+  },
+  "blobs_by_stem_kind": {
+    "mix (media identical)": 12,
+    "mix": 137,
+    "mix+vocal": 160,
+    "instrumental": 147,
+    "vocal": 147
+  },
+  "blob_bytes_by_stem_kind": {
+    "mix (media identical)": 43671900,
+    "mix": 921867086,
+    "mix+vocal": 3895339334,
+    "instrumental": 602306484,
+    "vocal": 602306484
+  },
+  "matches": [
+    {
+      "sha256": "023bb2484910b5354075cf68c0fe937015bed48060e23af56917a21b1cbc8d07",
+      "ext": "mp3",
+      "bytes": 2459052,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/Dankton - KYS [isH26Dyec6w].mp3",
+      "songs": [
+        {
+          "external_id": "yt:isH26Dyec6w",
+          "artist": "Glorb",
+          "title": "KYS"
+        }
+      ]
+    },
+    {
+      "sha256": "11f7f0b6910e33af74d855f8be047e5d2a4f21b20de46525be793156640399bc",
+      "ext": "mp3",
+      "bytes": 5299314,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/Glorb - GHOST IN THE SHELL [AlPv2DAiJM0].mp3",
+      "songs": [
+        {
+          "external_id": "yt:AlPv2DAiJM0",
+          "artist": "Glorb",
+          "title": "GHOST IN THE SHELL"
+        }
+      ]
+    },
+    {
+      "sha256": "168e1595f6dad59fbf5497a21d879bb8f7901e270cd703483c80d6bb4b840e87",
+      "ext": "mp3",
+      "bytes": 4200915,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/GLORB - KILLCAM [RoZ2mxtIhbE].mp3",
+      "songs": [
+        {
+          "external_id": "yt:RoZ2mxtIhbE",
+          "artist": "Glorb",
+          "title": "Killcam"
+        }
+      ]
+    },
+    {
+      "sha256": "276a189cf08d525e734264b1f60aeef4979b502b133d6352a9b170e3b2c338fe",
+      "ext": "mp3",
+      "bytes": 2900766,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/Glorb - DUMB BELL (Feat. A$AP Larry) [QCnJB9walno].mp3",
+      "songs": [
+        {
+          "external_id": "yt:QCnJB9walno",
+          "artist": "Glorb",
+          "title": "Dumb Bell (A$AP Larry)"
+        }
+      ]
+    },
+    {
+      "sha256": "2a99a341c77c75f13ec132688ef921bce2f3a9316e18c80975aa185f8678b442",
+      "ext": "mp3",
+      "bytes": 4614909,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/NawnSense! - Topic - Gary Hit'Em (The Bottom 2 Flip) [YlwBeTDFnFo].mp3",
+      "songs": [
+        {
+          "external_id": "yt:YlwBeTDFnFo",
+          "artist": "Glorb",
+          "title": "Gary Hit'Em (The Bottom 2 Flip)"
+        }
+      ]
+    },
+    {
+      "sha256": "361906c6f104c9675b3796e8a77dfd92be7b429bebb284d00798f1387d061f47",
+      "ext": "mp3",
+      "bytes": 3652583,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/Glorb - KFC [s4tKzNRGWek].mp3",
+      "songs": [
+        {
+          "external_id": "yt:s4tKzNRGWek",
+          "artist": "Glorb",
+          "title": "KFC"
+        }
+      ]
+    },
+    {
+      "sha256": "3f26d67823de708ba9b4f03ae3805ace8ab40b0545a863e8aa1b06beafe95e5e",
+      "ext": "mp3",
+      "bytes": 2851707,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/Mr Swags - KRAB WALK [1nrqvlJGm5o].mp3",
+      "songs": [
+        {
+          "external_id": "yt:1nrqvlJGm5o",
+          "artist": "Glorb",
+          "title": "KRAB WALK"
+        }
+      ]
+    },
+    {
+      "sha256": "4f83d58239f48dbc2d4f84c34e2e6fa951808c9aba39f36b1ac589601cfaa08e",
+      "ext": "mp3",
+      "bytes": 4016409,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/GLORB - EUGENE [NkYSK-_hVDQ].mp3",
+      "songs": [
+        {
+          "external_id": "yt:NkYSK-_hVDQ",
+          "artist": "Glorb",
+          "title": "Eugene"
+        }
+      ]
+    },
+    {
+      "sha256": "93fb91550103922a7580af07faef906257f963e8261814806b3da78a97706ba3",
+      "ext": "mp3",
+      "bytes": 3134818,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/Glorb - GO! [G-jeCDlyHL0].mp3",
+      "songs": [
+        {
+          "external_id": "yt:G-jeCDlyHL0",
+          "artist": "Glorb",
+          "title": "GO!"
+        }
+      ]
+    },
+    {
+      "sha256": "a6a143b8806ab488e3fc6326a110450bbd109376248de80224570528bd04163c",
+      "ext": "mp3",
+      "bytes": 2471758,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/GLORB - MHMM [tlooPT4pB1Y].mp3",
+      "songs": [
+        {
+          "external_id": "yt:tlooPT4pB1Y",
+          "artist": "Glorb",
+          "title": "Mhmm"
+        }
+      ]
+    },
+    {
+      "sha256": "a72dc94f5908eaefc937288a2269362126e1679df6926ca2e203f01471873a61",
+      "ext": "mp3",
+      "bytes": 2452135,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/SpongeOpp - FUN [O96K_E7uhJ4].mp3",
+      "songs": [
+        {
+          "external_id": "yt:O96K_E7uhJ4",
+          "artist": "Glorb",
+          "title": "FUN"
+        }
+      ]
+    },
+    {
+      "sha256": "c66f179fc3cb1bfea934255453f0482f5a422b49c4d59bf58adca511ec2186a9",
+      "ext": "mp3",
+      "bytes": 5617534,
+      "stem_kinds": [
+        "mix"
+      ],
+      "media_path": "youtube/Glorb - LOIS [CvYnLqPN4SM].mp3",
+      "songs": [
+        {
+          "external_id": "yt:CvYnLqPN4SM",
+          "artist": "Glorb",
+          "title": "LOIS"
+        }
+      ]
+    }
+  ]
+}

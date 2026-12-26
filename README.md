@@ -71,7 +71,9 @@ web/           phone-first web ui + api for the say driver
                choose+render and exits; tenant.py adapts the api
                to the lazy host's /ransom prefix
 examples/      annotated proof edls
-tools/         corpus manifest / acquisition helpers
+tools/         corpus manifest / acquisition helpers;
+               blob_alignment.py audits/aligns blobs that duplicate
+               la.playa media byte-for-byte (docs/storage.md)
 docs/          timing model, web architecture, phoneme verification,
                storage, and history/design notes
 corpus-*.json  corpus manifests (metadata only, no audio)
