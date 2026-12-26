@@ -65,34 +65,47 @@ photosynthesis science computer phone music song dance book movie game ball
 
 
 def coverage_stats(conn: sqlite3.Connection) -> dict:
-    """exact corpus-internal vocabulary stats + core-probe coverage."""
-    conn.row_factory = sqlite3.Row
-    rows = conn.execute(
-        """select lower(w.lemma) as lemma, a.name as artist,
-                  coalesce(w.confidence, 0) as confidence
-           from word w join artist a on a.id = w.artist_id
-           where w.lemma is not null""").fetchall()
+    """exact corpus-internal vocabulary stats + core-probe coverage.
+
+    sql-aggregated (wave 3b cap work): the row-per-instance python
+    scan held ~483k rows in the api tenant heap and took 44s on
+    ec2 under host serialization — past the router timeout.
+    group-by returns one row per lemma / artist-lemma pair.
+    insertion order = lemma order, matching the old scan's
+    covering-index order, so top_words ties and artist order
+    match the old Counter scan exactly."""
     counts: Counter[str] = Counter()
-    confident: Counter[str] = Counter()   # instances with conf >= 0.5
-    per_artist: dict[str, Counter[str]] = {}
-    for r in rows:
-        counts[r["lemma"]] += 1
-        if r["confidence"] >= 0.5:
-            confident[r["lemma"]] += 1
-        per_artist.setdefault(r["artist"], Counter())[r["lemma"]] += 1
-
-    artists = {}
-    for artist, ac in per_artist.items():
-        exclusive = [w for w in ac
-                     if all(w not in other
-                            for name, other in per_artist.items()
-                            if name != artist)]
-        artists[artist] = {
-            "instances": sum(ac.values()),
-            "unique_words": len(ac),
-            "exclusive_words": len(exclusive),
+    confident: set[str] = set()
+    for lemma, n, conf_n in conn.execute(
+            """select lower(w.lemma), count(*),
+                      sum(coalesce(w.confidence, 0) >= 0.5)
+               from word w where w.lemma is not null
+               group by 1 order by 1"""):
+        counts[lemma] = n
+        if conf_n:
+            confident.add(lemma)
+    per_artist: dict[str, dict] = {}
+    lemma_artists: Counter[str] = Counter()
+    for artist, lemma, n in conn.execute(
+            """select a.name, lower(w.lemma), count(*)
+               from word w join artist a on a.id = w.artist_id
+               where w.lemma is not null group by 1, 2
+               order by 2, a.id"""):
+        entry = per_artist.setdefault(
+            artist, {"instances": 0, "lemmas": []})
+        entry["instances"] += n
+        entry["lemmas"].append(lemma)
+        lemma_artists[lemma] += 1
+    artists = {
+        artist: {
+            "instances": entry["instances"],
+            "unique_words": len(entry["lemmas"]),
+            "exclusive_words": sum(
+                1 for w in entry["lemmas"]
+                if lemma_artists[w] == 1),
         }
-
+        for artist, entry in per_artist.items()
+    }
     core = sorted(set(CORE_WORDS))
     core_have = [w for w in core if w in counts]
     core_missing = [w for w in core if w not in counts]
@@ -116,7 +129,6 @@ def coverage_stats(conn: sqlite3.Connection) -> dict:
             "coverage_pct": round(100.0 * len(core_have) / len(core), 1),
         },
     }
-
 
 def format_report(stats: dict, top: int = 30, show_missing: bool = False) -> str:
     d = stats["distribution"]

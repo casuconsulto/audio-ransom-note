@@ -389,12 +389,29 @@ def flag_word(word_id: str, verdict: str) -> dict:
             "flag_id": stored["id"]}
 
 
+_COVERAGE_CACHE: dict = {}
+
+
 def coverage_payload() -> dict:
+    """coverage stats, cached on the db file's (mtime, size):
+    corpus changes only on ingest/say-edl writes, and the shell
+    asks on every login. one entry, replaced on change."""
+    db_path = root() / "ransom.db"
+    try:
+        st = db_path.stat()
+        key = (str(db_path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    if key is not None and _COVERAGE_CACHE.get("key") == key:
+        return _COVERAGE_CACHE["stats"]
     sys.path.insert(0, str(code_root()))
     from ransom_note import db as dbmod
     from ransom_note.coverage import coverage_stats
-    stats = coverage_stats(dbmod.connect(root() / "ransom.db"))
+    stats = coverage_stats(dbmod.connect(db_path))
     stats["top_words"] = [list(t) for t in stats["top_words"]]
+    if key is not None:
+        _COVERAGE_CACHE.clear()
+        _COVERAGE_CACHE.update(key=key, stats=stats)
     return stats
 
 
